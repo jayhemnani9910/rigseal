@@ -154,7 +154,7 @@ def changes(ctx: Ctx, repo_only: bool) -> list[lk.Change]:
     result = lk.diff_entries(ctx.repo.items if ctx.repo else {}, ctx.current.repo, "repo")
     if not repo_only:
         if ctx.machine is None:
-            raise _fail(f"no machine lock at {lk.machine_lock_path(ctx.home)}. Run `rigseal init` first.")
+            raise _fail(f"no machine lock at {lk.machine_lock_path(ctx.home)}. Run `rigseal setup` first.")
         result += lk.diff_entries(ctx.machine.items, ctx.current.machine, "machine")
         result += lk.diff_entries(ctx.machine.projects.get(ctx.project_key, {}), ctx.current.local, "machine")
     return result

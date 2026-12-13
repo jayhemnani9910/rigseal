@@ -256,3 +256,9 @@ def test_signer_list_is_written_only_once_signing_worked(env, tmp_path, monkeypa
     assert r.exit_code == 2 and not (home / ".rigseal/allowed_signers").exists()
     assert cli(env, "setup", "--no-sign").exit_code == 0
     assert cli(env, "check").exit_code == 0
+
+
+def test_diff_before_setup_points_to_setup(env):
+    r = cli(env, "diff")
+    assert r.exit_code == 2
+    assert "rigseal setup" in r.output
