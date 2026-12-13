@@ -20,6 +20,8 @@ Second audit. Security fixes first.
 - `setup` checks the signing key before it changes any file, and a key written into git config (1Password) no longer breaks it. The signer list is written only after signing worked, and `approve` warns when a new signature won't verify.
 - No crash on: plugin records without a path (rigseal used to hash the current folder), odd shapes in `~/.claude.json`, a JSON file with a byte order mark, a folder that can't be listed, a damaged analysis cache.
 - Bad hook input now exits 2 (it was ignored).
+- `status` and `setup` check that rigseal's Claude Code hook sits under a matcher that fires for MCP calls. One moved under `Bash` showed as on; `setup` now adds a working one.
+- `diff` and `check` before setup point to `rigseal setup`.
 
 ## 0.1.0 (2026-11-09)
 

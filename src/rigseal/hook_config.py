@@ -4,6 +4,7 @@ date; every other setting and hook is kept as it is."""
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +27,7 @@ class Target:
     command: str
     wanted: dict[str, dict]  # event -> the entry to add
     base: dict  # what a new file starts with
+    probes: dict[str, str] | None = None  # event -> a value its matcher must fire for (Claude Code); None: no matchers
 
 
 def targets(home: Path) -> list[Target]:
@@ -38,7 +40,8 @@ def targets(home: Path) -> list[Target]:
             "PreToolUse": _claude("mcp__.*", onFailure="block"),
             "ConfigChange": _claude("user_settings|project_settings|local_settings|skills"),
         }
-        found.append(Target("claude-code", home / ".claude" / "settings.json", CLAUDE_COMMAND, wanted, {}))
+        probes = {"SessionStart": "startup", "PreToolUse": "mcp__probe__tool", "ConfigChange": "user_settings"}
+        found.append(Target("claude-code", home / ".claude" / "settings.json", CLAUDE_COMMAND, wanted, {}, probes))
     if (home / ".cursor").is_dir():
         wanted = {"sessionStart": {"command": CURSOR_COMMAND}, "beforeMCPExecution": {"command": CURSOR_COMMAND, "failClosed": True}}
         found.append(Target("cursor", home / ".cursor" / "hooks.json", CURSOR_COMMAND, wanted, {"version": 1}))
@@ -64,15 +67,40 @@ def _read(target: Target) -> dict:
 UP_TO_USER = ("command", "timeout")  # a full path to rigseal or a longer timeout is the user's choice
 
 
-def _ours(entries: list, command: str) -> dict | None:
-    """The hook in an event's list that runs rigseal. Claude Code nests hooks under `hooks`, Cursor lists them flat."""
+EXACT_MATCHER = re.compile(r"^[A-Za-z0-9_\- ,|]*$")
+
+
+def fires(matcher: object, value: str) -> bool:
+    """Whether a Claude Code matcher runs the hook for `value`. Empty, missing or `*` match all; letters, digits,
+    `_`, `-`, spaces, `,` and `|` are an exact name or a list of names; anything else is an unanchored regex."""
+    if matcher is None or matcher in ("", "*"):
+        return True
+    if not isinstance(matcher, str):
+        return False
+    if EXACT_MATCHER.match(matcher):
+        return value in {m.strip() for m in re.split(r"[|,]", matcher)}
+    try:
+        return re.search(matcher, value) is not None
+    except re.error:
+        return False
+
+
+def _ours(entries: list, command: str, probe: str | None = None) -> dict | None:
+    """The hook in an event's list that runs rigseal. Claude Code nests hooks under `hooks`, Cursor lists them flat.
+    With `probe`, only a hook whose group's matcher fires for it counts: one under `Bash` never sees an MCP call."""
     for e in entries:
         if isinstance(e, dict):
             nested = e.get("hooks")
+            if probe is not None and isinstance(nested, list) and not fires(e.get("matcher"), probe):
+                continue
             for h in nested if isinstance(nested, list) else [e]:
                 if isinstance(h, dict) and isinstance(h.get("command"), str) and h["command"].endswith(command):
                     return h
     return None
+
+
+def _probe(target: Target, event: str) -> str | None:
+    return target.probes.get(event) if target.probes else None
 
 
 def _settings(target: Target, event: str) -> dict:
@@ -88,7 +116,7 @@ def missing(target: Target) -> list[str]:
     hooks = _read(target).get("hooks", {})
     out = []
     for event in target.wanted:
-        mine = _ours(hooks.get(event, []), target.command)
+        mine = _ours(hooks.get(event, []), target.command, _probe(target, event))
         if mine is None or any(mine.get(k) != v for k, v in _settings(target, event).items()):
             out.append(event)
     return out
@@ -104,7 +132,7 @@ def add(target: Target) -> None:
     doc = _read(target)
     hooks = doc.setdefault("hooks", {})
     for event in missing(target):
-        mine = _ours(hooks.get(event, []), target.command)
+        mine = _ours(hooks.get(event, []), target.command, _probe(target, event))
         if mine is None:
             hooks.setdefault(event, []).append(target.wanted[event])
         else:

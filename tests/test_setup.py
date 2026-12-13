@@ -262,3 +262,24 @@ def test_diff_before_setup_points_to_setup(env):
     r = cli(env, "diff")
     assert r.exit_code == 2
     assert "rigseal setup" in r.output
+
+
+def test_hook_under_a_matcher_that_skips_mcp_is_not_on(env):
+    home, _ = env
+    cli(env, "setup", "--no-sign")
+    doc = settings(home)
+    ours = [g for g in doc["hooks"]["PreToolUse"] if g["hooks"][0]["command"] == "rigseal hook claude-code"]
+    ours[0]["matcher"] = "Bash"
+    (home / ".claude/settings.json").write_text(json.dumps(doc))
+    assert "claude-code on" not in cli(env, "status").output
+    assert cli(env, "setup", "--no-sign").exit_code == 0
+    groups = settings(home)["hooks"]["PreToolUse"]
+    assert any(g["matcher"] == "mcp__.*" and g["hooks"][0]["command"] == "rigseal hook claude-code" for g in groups)
+    assert "claude-code on" in cli(env, "status").output
+
+
+@pytest.mark.parametrize("matcher", ["", "*", ".*", "mcp__.*|Bash", "mcp__"])
+def test_matchers_that_fire_for_mcp_count(matcher):
+    from rigseal.hook_config import fires
+
+    assert fires(matcher, "mcp__probe__tool") is (matcher != "mcp__")
