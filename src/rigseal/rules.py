@@ -128,7 +128,8 @@ def r16_unpinned_runner(item: Item) -> list[Finding]:
         return []
     if _pinned(pkg, runner):
         return []
-    return [Finding("R16", "medium", item_key(item), f"{runner} runs {pkg.split('==')[0]} without a pinned version")]
+    shown = "a package from a URL" if "://" in pkg or pkg.startswith("git+") else pkg.split("==")[0]  # a URL can hold a token
+    return [Finding("R16", "medium", item_key(item), f"{runner} runs {shown} without a pinned version")]
 
 
 def r3_self_approving_project(item: Item) -> list[Finding]:

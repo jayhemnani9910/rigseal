@@ -316,3 +316,9 @@ def test_broken_cache_is_ignored(tmp_path):
 
     (tmp_path / "c.json").write_text("{nope")
     assert Cache(tmp_path / "c.json").entries == {}
+
+
+def test_r16_never_prints_a_url_package():
+    for cfg in ({"command": "npx -y git+https://me:tok3n@git.example.com/x.git"}, {"command": "uvx", "args": ["git+https://me:tok3n@h/x"]}):
+        found = r16_unpinned_runner(mcp(cfg))
+        assert found and all("tok3n" not in f.message for f in found)

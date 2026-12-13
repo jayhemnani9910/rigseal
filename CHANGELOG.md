@@ -32,6 +32,7 @@ Second audit. Security fixes first.
 - Codex `hooks.json` (user and project) is tracked.
 - A hook starts in about 30 ms instead of 80: it no longer loads the full command line tool.
 - A project's `skills`, `commands`, `agents` or `rules` folder that links out of the repo shows as one item with R12 (high). It used to show nothing.
+- R16 no longer prints a package given as a URL, which can hold a token.
 
 ## 0.1.0 (2026-11-09)
 
