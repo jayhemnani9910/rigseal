@@ -42,8 +42,16 @@ runs:
         # A PR must not be able to change the signer list it is checked against, so use the base branch's copy.
         signers="$RUNNER_TEMP/rigseal-allowed-signers"
         if [ -n "$BASE_SHA" ]; then
-          git fetch --quiet --depth=1 origin "$BASE_SHA" && git show FETCH_HEAD:./.rigseal/allowed_signers > "$signers" 2>/dev/null \
-            && args+=(--allowed-signers "$signers") || true
+          # A base commit that can't be read must not quietly fall back to the PR's own list.
+          if ! git fetch --quiet --depth=1 origin "$BASE_SHA"; then
+            echo "rigseal: could not fetch the base commit, so its signer list could not be read. Nothing was checked." | tee "$RUNNER_TEMP/rigseal.txt"
+            echo "exit-code=2" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git cat-file -e "FETCH_HEAD:./.rigseal/allowed_signers" 2>/dev/null; then
+            git show "FETCH_HEAD:./.rigseal/allowed_signers" > "$signers"
+            args+=(--allowed-signers "$signers")
+          fi
         elif [ -f .rigseal/allowed_signers ]; then
           args+=(--allowed-signers .rigseal/allowed_signers)
         fi
