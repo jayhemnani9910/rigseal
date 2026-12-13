@@ -12,7 +12,7 @@ def main() -> None:
         from rigseal.core import AGENTS, run_hook
 
         if args[1] in AGENTS:
-            reply, problem, code = run_hook(args[1], Path.home(), sys.stdin.read())
+            reply, problem, code = run_hook(args[1], Path.home(), sys.stdin.buffer.read())
             if problem:
                 print(problem, file=sys.stderr)
             if reply is not None:

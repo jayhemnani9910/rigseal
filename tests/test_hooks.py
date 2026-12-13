@@ -379,3 +379,9 @@ def test_hook_starts_without_the_cli(env):
     r = subprocess.run([sys.executable, "-c", code], input=payload, capture_output=True, text=True)
     assert r.returncode == 0 and "LEAN" in r.stderr, r.stderr
     assert json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_input_that_is_not_text_blocks(env):
+    home, project = env
+    r = run(app, ["hook", "claude-code", "--home", str(home)], input=b"\xff\xfe{}")
+    assert r.exit_code == 2 and "could not read the hook input" in r.output

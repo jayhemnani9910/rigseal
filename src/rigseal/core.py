@@ -202,11 +202,12 @@ def _planted_rigseal_dir(project: Path | None) -> str | None:
     return None
 
 
-def run_hook(agent: str, home: Path, text: str) -> tuple[str | None, str | None, int]:
-    """Answer one agent hook. Returns (stdout, stderr, exit code). Never raises: a failed check must not open the gate."""
+def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None, int]:
+    """Answer one agent hook from its raw stdin. Returns (stdout, stderr, exit code). Never raises: a failed check
+    must not open the gate."""
     try:
-        payload = json.loads(text or "{}")
-    except (ValueError, RecursionError):  # input that can't be read can't be checked; exit code 2 blocks, for every agent
+        payload = json.loads(raw or b"{}")
+    except (ValueError, RecursionError):  # also bytes that aren't text  # input that can't be read can't be checked; exit code 2 blocks, for every agent
         return None, "rigseal: could not read the hook input, so nothing was checked.", 2
     if not isinstance(payload, dict):
         payload = {}

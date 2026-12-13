@@ -554,7 +554,7 @@ def hook(
     """Run as an agent hook: reads the hook's JSON on stdin, prints the agent's JSON reply. See README for setup."""
     if agent not in AGENTS:
         raise _fail(f"agent must be one of: {', '.join(AGENTS)}")
-    reply, problem, code = run_hook(agent, home, sys.stdin.read())
+    reply, problem, code = run_hook(agent, home, sys.stdin.buffer.read())
     if problem:
         typer.echo(problem, err=True)
     if reply is not None:
