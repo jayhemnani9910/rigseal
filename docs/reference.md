@@ -23,7 +23,7 @@ Commands look at the repo around the folder you are in (the nearest `.git` or `r
 
 `rigseal watch` checks file stats every 0.5 s and prints drift as soon as it appears, and again when it is approved or reverted. A rewritten `.mcp.json` shows up in under a second.
 
-`rigseal hook claude-code`, `rigseal hook cursor` and `rigseal hook codex` run as agent hooks. A drifted MCP server (added, changed or removed since approve) gets its tool calls denied, and so does every MCP call if that agent's own config or a lock can't be read. A lock that fails its signature approves nothing. Other drift is reported. Until `rigseal setup` or `init` has run, hooks only say that rigseal is not set up; they never block.
+`rigseal hook claude-code`, `rigseal hook cursor` and `rigseal hook codex` run as agent hooks. A drifted MCP server (added, changed or removed since approve) gets its tool calls denied, and so does every MCP call if that agent's own config or a lock can't be read. A lock that fails its signature approves nothing. Other drift is reported. Without a machine lock (`setup` never ran, or the lock was deleted), session start says rigseal is not set up and every MCP call is denied, with a message that points to `rigseal setup` and `rigseal setup --remove`.
 
 The check before an MCP call reads config files only, so it takes a fraction of a second however large your skills and plugins are. Session start runs the full check. Hook input that can't be read is answered with exit code 2, which blocks. A machine lock folder that is relative or inside the project (through `RIGSEAL_DIR` or `HOME`) denies every MCP call before any lock is read: a repo can set env for hooks, and must not pick the lock it is checked against. `setup` refuses such a folder.
 
