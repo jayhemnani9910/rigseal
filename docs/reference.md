@@ -7,6 +7,7 @@ Everything the README leaves out.
 ```sh
 rigseal status              # summary: items, drift, findings, hooks (--all lists every item)
 rigseal setup               # hooks + locks, in one step
+rigseal setup --remove      # take the hooks out (locks are kept)
 rigseal init                # only the locks: ~/.rigseal/machine.lock, and rigseal.lock in the repo
 rigseal diff                # what changed since you approved
 rigseal approve [KEY...]    # show changes and ask, then accept them (all, or just these keys)

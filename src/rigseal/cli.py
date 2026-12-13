@@ -531,10 +531,14 @@ def setup(
     key: KeyOpt = None,
     no_sign: NoSignOpt = False,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Don't ask.")] = False,
+    remove: Annotated[bool, typer.Option("--remove", help="Turn rigseal off: take its hooks out. Locks are kept.")] = False,
     home: HomeOpt = Path.home(),
 ) -> None:
     """Turn rigseal on: add its hooks to the agents you use and lock what they load today."""
     _require_person()
+    if remove:
+        _remove_hooks(home.expanduser().resolve(), yes)
+        return
     if shutil.which("rigseal") is None:  # the hooks call `rigseal` by name; without it the MCP gate would silently not run
         raise _fail("`rigseal` is not on your PATH, so the hooks could not run. Install it with `uv tool install`, see the README.")
     ctx = load(home, project)
@@ -573,6 +577,25 @@ def setup(
     # A repo lock that already exists belongs to the repo's reviewers. Only the machine lock is new.
     keys = (set(ctx.current.machine) | set(ctx.current.local)) if ctx.repo else None
     _run_approve(ctx, keys, key, no_sign, allow_unsigned=True)
+
+
+def _remove_hooks(home: Path, yes: bool) -> None:
+    """Hooks fail closed, so uninstalling rigseal without this would deny every MCP call."""
+    try:
+        todo = [t for t in hook_config.targets(home) if hook_config.installed(t)]
+    except CollectError as e:
+        raise _fail(str(e)) from e
+    if not todo:
+        out.print("nothing to remove: no agent runs rigseal's hooks.")
+        return
+    for target in todo:
+        out.print(f"remove rigseal's hooks from {safe(target.path)}")
+    if not yes and os.environ.get("RIGSEAL_NONINTERACTIVE") != "1" and not typer.confirm("Go ahead?", default=True):
+        raise typer.Exit(1)
+    for target in todo:
+        hook_config.remove(target)
+        out.print(f"hooks off for {target.agent}")
+    out.print(f"The locks are kept in {safe(lk.rigseal_dir(home))}. `rigseal setup` turns it on again.")
 
 
 @app.command()

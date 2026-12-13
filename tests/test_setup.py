@@ -294,3 +294,25 @@ def test_setup_shows_high_findings_before_asking(env, monkeypatch):
     assert r.exit_code == 1
     assert "R10" in r.output and r.output.index("R10") < r.output.index("Go ahead?")
     assert not (home / ".rigseal/machine.lock").exists()
+
+
+def test_setup_remove_takes_out_only_rigseal_hooks(env):
+    home, _ = env
+    cli(env, "setup", "--no-sign")
+    r = cli(env, "setup", "--remove")
+    assert r.exit_code == 0, r.output
+    doc = settings(home)
+    assert doc["theme"] == "dark"
+    assert doc["hooks"] == {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "mine"}]}]}
+    assert json.loads((home / ".cursor/hooks.json").read_text())["hooks"] == {}
+    assert "claude-code missing" in cli(env, "status").output
+    assert "nothing to remove" in cli(env, "setup", "--remove").output
+
+
+def test_setup_remove_needs_a_person(env, monkeypatch):
+    home, _ = env
+    cli(env, "setup", "--no-sign")
+    monkeypatch.delenv("RIGSEAL_NONINTERACTIVE")
+    before = (home / ".claude/settings.json").read_text()
+    assert cli(env, "setup", "--remove", "--yes").exit_code == 2
+    assert (home / ".claude/settings.json").read_text() == before

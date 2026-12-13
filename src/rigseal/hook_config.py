@@ -140,6 +140,41 @@ def add(target: Target) -> None:
     _write(target.path, doc)
 
 
+def _is_ours(h: object, command: str) -> bool:
+    return isinstance(h, dict) and isinstance(h.get("command"), str) and h["command"].endswith(command)
+
+
+def remove(target: Target) -> bool:
+    """Take rigseal's hooks out of the file, under any matcher. Other hooks stay. True if anything changed."""
+    if not target.path.exists():
+        return False
+    doc = _read(target)
+    hooks = doc.get("hooks", {})
+    changed = False
+    for event, entries in list(hooks.items()):
+        kept = []
+        for e in entries:
+            nested = e.get("hooks") if isinstance(e, dict) else None
+            if isinstance(nested, list):
+                rest = [h for h in nested if not _is_ours(h, target.command)]
+                if len(rest) < len(nested):
+                    changed = True
+                    if not rest:
+                        continue
+                    e = {**e, "hooks": rest}
+            elif _is_ours(e, target.command):
+                changed = True
+                continue
+            kept.append(e)
+        if kept:
+            hooks[event] = kept
+        else:
+            del hooks[event]
+    if changed:
+        _write(target.path, doc)
+    return changed
+
+
 def _write(path: Path, doc: dict) -> None:
     path = path.resolve()  # a symlink into a dotfiles repo stays a symlink
     tmp = path.with_name(path.name + ".rigseal-tmp")

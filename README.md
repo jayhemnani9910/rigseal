@@ -39,6 +39,13 @@ Didn't make the change? Undo it, and rigseal goes back to clean.
 git restore .mcp.json
 ```
 
+To turn rigseal off, take its hooks out first. They deny MCP calls when rigseal can't run.
+
+```sh
+rigseal setup --remove
+uv tool uninstall rigseal
+```
+
 ## How it works
 
 1. `setup` hashes everything your agents load into two locks. `rigseal.lock` is for the repo, commit it. `~/.rigseal/machine.lock` stays on your laptop.
