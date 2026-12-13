@@ -46,8 +46,11 @@ def targets(home: Path) -> list[Target]:
         found.append(Target("claude-code", home / ".claude" / "settings.json", CLAUDE_COMMAND, wanted, {}, probes))
     codex_home = Path(os.environ["CODEX_HOME"]) if os.environ.get("CODEX_HOME") else home / ".codex"
     if codex_home.is_dir():
-        # Same shape as Claude Code's. Codex has no way to block on a crashed hook; rigseal denies on its own errors.
-        wanted = {"SessionStart": _claude("startup|resume", CODEX_COMMAND), "PreToolUse": _claude("mcp__.*", CODEX_COMMAND)}
+        # Same shape as Claude Code's, onFailure included.
+        wanted = {
+            "SessionStart": _claude("startup|resume", CODEX_COMMAND),
+            "PreToolUse": _claude("mcp__.*", CODEX_COMMAND, onFailure="block"),
+        }
         probes = {"SessionStart": "startup", "PreToolUse": "mcp__probe__tool"}
         found.append(Target("codex", codex_home / "hooks.json", CODEX_COMMAND, wanted, {}, probes))
     if (home / ".cursor").is_dir():

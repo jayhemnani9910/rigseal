@@ -131,24 +131,26 @@ def _server_in_tool(tool: str, drifted: dict[str, Change]) -> str:
 
 
 HEX12 = r"[0-9a-f]{12}"
-CODEX_LONG_NAME = 100  # past this Codex may cut the name and add a hash, so the server can't be read back
 
 
-def _codex_server_in_tool(tool: str, drifted: dict[str, Change]) -> str | None:
-    """The drifted server a Codex tool name belongs to, if any. Codex names tools `mcp__<server>__<tool>`, and adds
-    12 hex digits when names collide (`<server>_<hex>`) or the server runs in another environment (`<hex>__<server>`)."""
-    rest = re.sub(rf"^{HEX12}__", "", tool.removeprefix("mcp__")[:512])
-    cuts = [i for i in range(len(rest)) if rest.startswith("__", i)]
-    for i in [len(rest), *reversed(cuts)]:
-        part = rest[:i]
-        for name in (part, re.sub(rf"_{HEX12}$", "", part)):
-            if _norm(name) in drifted:
-                return _norm(name)
-    return None
+def _codex_names(tool: str) -> list[str]:
+    """Normalized server names a Codex tool name can come from. Codex names tools `mcp__<server>__<tool>`, keeps a
+    server's own `mcp__` prefix, and adds 12 hex digits on a name clash (`<server>_<hex>`) or for a server in another
+    environment (`<hex>__<server>`). A server can also be named with 12 hex digits, so both readings are tried."""
+    out = []
+    for body in (tool, tool.removeprefix("mcp__")):
+        for rest in (body, re.sub(rf"^{HEX12}__", "", body)):
+            rest = rest[:512]
+            cuts = [i for i in range(len(rest)) if rest.startswith("__", i)]
+            for i in reversed(cuts) if cuts else [len(rest)]:
+                out += [_norm(rest[:i]), _norm(re.sub(rf"_{HEX12}$", "", rest[:i]))]
+    return [n for n in dict.fromkeys(out) if n]
 
 
-def codex(payload: dict, found: list[Change], note: str | None, broken: str | None = None) -> Response:
-    """Codex sends Claude Code's PreToolUse and SessionStart shapes, without the server's name."""
+def codex(payload: dict, found: list[Change], paths: dict[str, str], note: str | None, broken: str | None = None) -> Response:
+    """Codex sends Claude Code's PreToolUse and SessionStart shapes, without the server's name. A tool name can't
+    always be read back to one server, so while a Codex server has drifted, only calls that clearly belong to a
+    server rigseal knows and that is unchanged go through."""
     event = payload.get("hook_event_name")
     note = show(note, 600) if note else None
     if event == "SessionStart":
@@ -161,11 +163,15 @@ def codex(payload: dict, found: list[Change], note: str | None, broken: str | No
         if broken:
             return _claude_deny(_unchecked_text(broken)), 0
         drifted = drifted_servers(found, "codex")
-        if (server := _codex_server_in_tool(tool, drifted)) is not None:
-            return _claude_deny(_deny_text(drifted[server])), 0
-        if drifted and len(tool) >= CODEX_LONG_NAME:
-            return _claude_deny(f"rigseal: an MCP server changed since the last approve, and this tool's name is too long to tell which server it is from. {FIX}"), 0
-        return None, 0
+        if not drifted:
+            return None, 0
+        names = _codex_names(tool)
+        if hit := next((n for n in names if n in drifted), None):
+            return _claude_deny(_deny_text(drifted[hit])), 0
+        known = drifted_servers([Change(k, "known", "") for k in paths], "codex")
+        if any(n in known for n in names):
+            return None, 0
+        return _claude_deny(f"rigseal: a Codex MCP server changed since the last approve, and this tool can't be tied to a server rigseal knows. {FIX}"), 0
 
     return None, 0
 

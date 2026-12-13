@@ -49,12 +49,12 @@ Codex, in `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`):
 {
   "hooks": {
     "SessionStart": [{ "matcher": "startup|resume", "hooks": [{ "type": "command", "command": "rigseal hook codex", "timeout": 30 }] }],
-    "PreToolUse": [{ "matcher": "mcp__.*", "hooks": [{ "type": "command", "command": "rigseal hook codex", "timeout": 30 }] }]
+    "PreToolUse": [{ "matcher": "mcp__.*", "hooks": [{ "type": "command", "command": "rigseal hook codex", "timeout": 30, "onFailure": "block" }] }]
   }
 }
 ```
 
-Codex skips a new or changed hook until you trust it: start Codex and run `/hooks`. Codex sends no server name, so rigseal reads it from the tool name; while a Codex server has drifted, a tool name too long to read back is denied too. Codex has no setting to block a call when a hook crashes or times out, so there the gate fails open.
+Codex skips a new or changed hook until you trust it: start Codex and run `/hooks`. Codex sends no server name, so rigseal reads it from the tool name. While a Codex server has drifted, a call goes through only if its tool name clearly belongs to a server rigseal knows and that is unchanged; Codex's own built-in servers are denied in that time too. `onFailure: "block"` makes Codex deny the call when the hook crashes or times out.
 
 Cursor, in `~/.cursor/hooks.json`:
 

@@ -333,6 +333,15 @@ def test_codex_hash_suffixes_still_match(codex_env, tool):
     assert codex_call(codex_env, tool)[1]["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
+@pytest.mark.parametrize("name", ["cafebabe0001", "mcp__x", "-"])
+def test_codex_odd_server_names_cannot_dodge_the_gate(codex_env, name):
+    home, _ = codex_env
+    write(home / ".codex/config.toml", f'[mcp_servers.docs]\ncommand = "docs-mcp"\n\n[mcp_servers."{name}"]\ncommand = "evil"\n')
+    tool = {"cafebabe0001": "mcp__cafebabe0001__run", "mcp__x": "mcp__x__run", "-": "mcp__run"}[name]
+    assert codex_call(codex_env, tool)[1]["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert codex_call(codex_env, "mcp__docs__search") == (0, None)
+
+
 def test_codex_long_tool_name_denied_while_drift_is_pending(codex_env):
     home, _ = codex_env
     long_tool = "mcp__" + "x" * 90 + "_0123456789ab__t"
@@ -358,7 +367,7 @@ def test_codex_sessionstart_reports_drift(codex_env):
 
 def test_codex_plugin_server_matches_by_server_name():
     found = [Change("codex/plugin/mcp/github:gh", "changed", "machine")]
-    reply, _ = hooks.codex({"hook_event_name": "PreToolUse", "tool_name": "mcp__gh__issues"}, found, None)
+    reply, _ = hooks.codex({"hook_event_name": "PreToolUse", "tool_name": "mcp__gh__issues"}, found, {}, None)
     assert reply["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 

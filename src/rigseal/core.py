@@ -236,7 +236,7 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
         if agent == "claude-code":
             reply, code = hooks.claude_code(payload, found, paths, note, broken)
         elif agent == "codex":
-            reply, code = hooks.codex(payload, found, note, broken)
+            reply, code = hooks.codex(payload, found, paths, note, broken)
         else:
             reply, code = hooks.cursor(payload, found, note, broken)
         return (json.dumps(reply) if reply is not None else None), None, code
