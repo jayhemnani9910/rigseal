@@ -347,3 +347,23 @@ def test_hook_that_covers_only_some_calls_is_not_on(env, event, matcher):
     next(g for g in doc["hooks"][event] if g["hooks"][0]["command"] == "rigseal hook claude-code")["matcher"] = matcher
     (home / ".claude/settings.json").write_text(json.dumps(doc))
     assert "claude-code on" not in cli(env, "status").output
+
+
+def test_setup_remove_leaves_lookalike_commands(env):
+    home, _ = env
+    cli(env, "setup", "--no-sign")
+    doc = settings(home)
+    doc["hooks"]["Stop"] = [{"hooks": [{"type": "command", "command": "audit-rigseal hook claude-code"}]}]
+    (home / ".claude/settings.json").write_text(json.dumps(doc))
+    assert cli(env, "setup", "--remove").exit_code == 0
+    assert settings(home)["hooks"]["Stop"][0]["hooks"][0]["command"] == "audit-rigseal hook claude-code"
+
+
+def test_setup_remove_goes_on_past_a_file_it_cannot_rewrite(env):
+    home, _ = env
+    cli(env, "setup", "--no-sign")
+    path = home / ".claude/settings.json"
+    path.write_text("// mine\n" + path.read_text())
+    r = cli(env, "setup", "--remove")
+    assert r.exit_code == 2 and "by hand" in r.output
+    assert json.loads((home / ".cursor/hooks.json").read_text())["hooks"] == {}

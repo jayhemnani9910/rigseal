@@ -105,6 +105,13 @@ def covers(matcher: object, probes: tuple[str, ...]) -> bool:
     return all(fires(matcher, p) for p in probes)
 
 
+def _runs(h: object, command: str) -> bool:
+    """True if a hook runs `rigseal hook <agent>`, by name or by a path to rigseal, not some other program ending so."""
+    if not isinstance(h, dict) or not isinstance(cmd := h.get("command"), str):
+        return False
+    return cmd == command or cmd.endswith((" " + command, "/" + command, "\\" + command))
+
+
 def _ours(entries: list, command: str, probes: tuple[str, ...] | None = None) -> dict | None:
     """The hook in an event's list that runs rigseal. Claude Code nests hooks under `hooks`, Cursor lists them flat.
     With `probes`, only a hook whose group's matcher covers them counts: one under `Bash` never sees an MCP call."""
@@ -114,7 +121,7 @@ def _ours(entries: list, command: str, probes: tuple[str, ...] | None = None) ->
             if probes is not None and isinstance(nested, list) and not covers(e.get("matcher"), probes):
                 continue
             for h in nested if isinstance(nested, list) else [e]:
-                if isinstance(h, dict) and isinstance(h.get("command"), str) and h["command"].endswith(command):
+                if _runs(h, command):
                     return h
     return None
 
@@ -160,10 +167,6 @@ def add(target: Target) -> None:
     _write(target.path, doc)
 
 
-def _is_ours(h: object, command: str) -> bool:
-    return isinstance(h, dict) and isinstance(h.get("command"), str) and h["command"].endswith(command)
-
-
 def remove(target: Target) -> bool:
     """Take rigseal's hooks out of the file, under any matcher. Other hooks stay. True if anything changed."""
     if not target.path.exists():
@@ -176,13 +179,13 @@ def remove(target: Target) -> bool:
         for e in entries:
             nested = e.get("hooks") if isinstance(e, dict) else None
             if isinstance(nested, list):
-                rest = [h for h in nested if not _is_ours(h, target.command)]
+                rest = [h for h in nested if not _runs(h, target.command)]
                 if len(rest) < len(nested):
                     changed = True
                     if not rest:
                         continue
                     e = {**e, "hooks": rest}
-            elif _is_ours(e, target.command):
+            elif _runs(e, target.command):
                 changed = True
                 continue
             kept.append(e)

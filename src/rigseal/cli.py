@@ -463,10 +463,13 @@ def setup(
 
 def _remove_hooks(home: Path, yes: bool) -> None:
     """Hooks fail closed, so uninstalling rigseal without this would deny every MCP call."""
-    try:
-        todo = [t for t in hook_config.targets(home) if hook_config.installed(t)]
-    except CollectError as e:
-        raise _fail(str(e)) from e
+    todo = []
+    for t in hook_config.targets(home):
+        try:
+            if hook_config.installed(t):
+                todo.append(t)
+        except CollectError:  # can't read it safely: still listed, so the user hears to fix it by hand
+            todo.append(t)
     if not todo:
         out.print("nothing to remove: no agent runs rigseal's hooks.")
         return
@@ -474,10 +477,17 @@ def _remove_hooks(home: Path, yes: bool) -> None:
         out.print(f"remove rigseal's hooks from {safe(target.path)}")
     if not yes and os.environ.get("RIGSEAL_NONINTERACTIVE") != "1" and not typer.confirm("Go ahead?", default=True):
         raise typer.Exit(1)
+    failed = False
     for target in todo:
-        hook_config.remove(target)
-        out.print(f"hooks off for {target.agent}")
+        try:
+            hook_config.remove(target)
+            out.print(f"hooks off for {target.agent}")
+        except CollectError:  # keep going: a hook left in another agent would go on denying its MCP calls
+            err.print(f"[red]error:[/red] rigseal won't rewrite {safe(target.path)}. Remove the `{target.command}` hooks from it by hand.")
+            failed = True
     out.print(f"The locks are kept in {safe(lk.rigseal_dir(home))}. `rigseal setup` turns it on again.")
+    if failed:
+        raise typer.Exit(2)
 
 
 @app.command()
