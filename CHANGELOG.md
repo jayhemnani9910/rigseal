@@ -31,6 +31,7 @@ Second audit. Security fixes first.
 - Codex MCP gate: `rigseal hook codex` denies calls to a changed Codex MCP server, and `setup` adds it to `~/.codex/hooks.json`. Codex runs it only after you trust it in `/hooks`. Built from Codex's documented hook format; not yet tried against a live Codex.
 - Codex `hooks.json` (user and project) is tracked.
 - A hook starts in about 30 ms instead of 80: it no longer loads the full command line tool.
+- A project's `skills`, `commands`, `agents` or `rules` folder that links out of the repo shows as one item with R12 (high). It used to show nothing.
 
 ## 0.1.0 (2026-11-09)
 
