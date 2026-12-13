@@ -20,6 +20,7 @@ The second attacker is **a repo you clone**: its `.mcp.json`, `.claude/settings.
 | The agent drops the signature (`approve --no-sign`) | Refused while the lock is signed, unless `--allow-unsigned` | Same: the agent can pass the flag |
 | The agent edits the lock directly | A signed lock no longer verifies: `check` fails, and `diff` and `approve` show everything in it as pending. A lock whose `.sig` was deleted fails | For the repo lock, removing the signature and `signedBy` together goes unnoticed unless the repo has `.rigseal/allowed_signers` or you pass `--allowed-signers`. And only if the agent can't sign. See below |
 | The agent deletes `~/.rigseal/machine.lock` | Hooks say rigseal is not set up | They stop blocking. Running `setup` again locks whatever is there now, so look at `rigseal status --all` first |
+| A repo sets env in its project settings (`RIGSEAL_DIR`, `PATH`, `PYTHONPATH`) to steer the hook | R3 flags it as high. A `RIGSEAL_DIR` that is relative or inside the project denies every MCP call | A `RIGSEAL_DIR` pointing elsewhere outside the project looks like "not set up", and hooks stop blocking, as in the row above. `PATH` can still swap the `rigseal` the hook runs |
 | A repo writer adds their own key to `.rigseal/allowed_signers` | The repo lock must also pass a list from outside the repo (`--allowed-signers`, `$RIGSEAL_ALLOWED_SIGNERS`, `~/.rigseal/allowed_signers`). `--require-signature` fails without one. The Action uses the base branch's list on a PR | With no outside list, deleting the signature and the repo's list together goes unnoticed unless `--require-signature` is on |
 | The agent signs with your key | Nothing in rigseal can stop this if the key is readable and has no passphrase | Use one of the setups below |
 
@@ -35,6 +36,7 @@ A passphrase on the key file helps only until the agent sees you type it, or rea
 
 ## What rigseal does not do
 
+- It does not stop a changed MCP server from starting. Agents start their MCP servers when a session opens, and no hook can block that, so a changed `command` has already run by the time rigseal denies its first tool call. To catch it before it runs, run `rigseal check` before you start the agent.
 - It does not hash the code an MCP server runs. A local server script, or the files of a plugin's server, can change while the config entry stays the same. A plugin change shows as drift on the plugin, but calls to its server are not denied.
 - It does not read every file an agent can load. The list is in [reference.md](reference.md#not-read-yet).
 - It does not see claude.ai connectors (Gmail, Drive and others): they are set up on your account, not on disk.
