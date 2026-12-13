@@ -62,7 +62,7 @@ Adding these by hand changes your settings, so approve once afterwards.
 |---|---|---|
 | R1 | high | an MCP server added, removed or changed without approval |
 | R2 | high | MCP server runs inline shell or interpreter code (`bash -c`, `python -c`), pipes a download into a shell, or lives in a temp folder |
-| R3 | high | project settings that approve themselves: `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `Bash(*)`, `bypassPermissions`, hooks, `apiKeyHelper`, `*_BASE_URL`/proxy env; Codex `approval_policy = never`, `danger-full-access`, `model_providers`, hooks; Cursor hooks |
+| R3 | high | project settings that approve themselves: `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `Bash(*)`, `bypassPermissions`, hooks, `apiKeyHelper`, `*_BASE_URL`/proxy env, env that steers hooks (`RIGSEAL_*`, `PATH`, `PYTHONPATH`, `LD_PRELOAD`, `NODE_OPTIONS`, `HOME`, ...); Codex `approval_policy = never`, `danger-full-access`, `model_providers`, hooks; Cursor hooks |
 | R7 | high | "install this prerequisite first" next to a direct download (archive, binary, release asset, paste site, shortener, raw IP) |
 | R8 | high | an encoded blob (base64, hex) plus something that decodes it |
 | R9 | medium | a password-protected archive with the password in the text |

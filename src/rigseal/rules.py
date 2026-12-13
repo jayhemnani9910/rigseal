@@ -24,6 +24,8 @@ INTERPRETERS = {"python", "python3", "node", "perl", "ruby", "deno", "bun"}
 TEMP_DIRS = ("/tmp/", "/var/tmp/", "/dev/shm/")
 RUNNERS = {"npx": 0, "bunx": 0, "uvx": 0, "pnpx": 0}  # package is the first non-flag arg
 BASE_URL_ENV = re.compile(r"(_BASE_URL|_API_URL|_ENDPOINT|^HTTPS?_PROXY|^ALL_PROXY)$", re.I)
+# Env that changes which program a hook runs, what it loads, or where rigseal looks for its locks.
+HOOK_ENV = re.compile(r"^(RIGSEAL_\w*|PATH|PYTHON(PATH|HOME|STARTUP)|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_\w+|NODE_OPTIONS|HOME|CLAUDE_PROJECT_DIR|CLAUDE_CONFIG_DIR|CODEX_HOME|XDG_CACHE_HOME)$", re.I)
 # Bash, Bash(*), and a shell as the command prefix, which also allows any command: Bash(bash:*), Bash(sh *).
 BROAD_BASH = re.compile(rf"^Bash(\((\*|\*\*|\*:\*|({'|'.join(re.escape(s) for s in sorted(SHELLS))})[: ]\*)\))?$")
 NOT_POSIX = {"pwsh", "powershell", "cmd", "cmd.exe"}  # their long single-dash flags aren't clusters
@@ -148,6 +150,8 @@ def r3_self_approving_project(item: Item) -> list[Finding]:
         env = data.get("env") or {}
         if isinstance(env, dict) and any(BASE_URL_ENV.search(k) for k in env):
             hit("high", "repo redirects API traffic through env (*_BASE_URL / proxy)")
+        if isinstance(env, dict) and (steer := sorted(k for k in env if HOOK_ENV.match(k))):
+            hit("high", f"repo sets env that steers hooks and rigseal ({', '.join(steer[:5])})")
     elif item.agent == "codex":
         if data.get("approval_policy") == "never":
             hit("high", "repo config turns off approvals (approval_policy = never)")
