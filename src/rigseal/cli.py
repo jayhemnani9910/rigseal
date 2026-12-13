@@ -554,6 +554,11 @@ def setup(
         out.print(f"{verb} {target.agent} hooks in {safe(target.path)}: {', '.join(events)}")
     if fresh:
         out.print(f"lock the {len(ctx.items)} items your agents load today")
+        high = [f for f in rules.scan(ctx.items) if f.severity == "high"]
+        if high:  # locking approves them, so show them before asking
+            out.print(f"[yellow]{len(high)} high finding(s) in what would be locked:[/yellow]")
+            for f in high:
+                out.print(f"    {safe(f.key)}  {finding_line(f)}")
     if not yes and os.environ.get("RIGSEAL_NONINTERACTIVE") != "1" and not typer.confirm("Go ahead?", default=True):
         raise typer.Exit(1)
 
@@ -568,9 +573,6 @@ def setup(
     # A repo lock that already exists belongs to the repo's reviewers. Only the machine lock is new.
     keys = (set(ctx.current.machine) | set(ctx.current.local)) if ctx.repo else None
     _run_approve(ctx, keys, key, no_sign, allow_unsigned=True)
-    high = sum(f.severity == "high" for f in rules.scan(ctx.items))
-    if high:
-        out.print(f"[yellow]{high} high finding(s) in what you just locked.[/yellow] Run `rigseal scan` to read them.")
 
 
 @app.command()

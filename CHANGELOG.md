@@ -26,6 +26,7 @@ Second audit. Security fixes first.
 - The MCP gate denies every call when `RIGSEAL_DIR` is relative or inside the project, where the repo could plant its own machine lock.
 - R2 and R16 read a whole command line written into `command` (`"bash -c ..."`, `"npx -y pkg"`). Before, these were missed.
 - The GitHub Action fails (exit 2) when it can't fetch the base commit, instead of quietly checking against the pull request's own signer list.
+- `setup` lists high findings before it asks, since locking approves them. It used to mention them after.
 
 ## 0.1.0 (2026-11-09)
 
