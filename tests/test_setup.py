@@ -316,3 +316,15 @@ def test_setup_remove_needs_a_person(env, monkeypatch):
     before = (home / ".claude/settings.json").read_text()
     assert cli(env, "setup", "--remove", "--yes").exit_code == 2
     assert (home / ".claude/settings.json").read_text() == before
+
+
+def test_setup_adds_codex_hooks_and_says_to_trust_them(env):
+    home, _ = env
+    write(home / ".codex/config.toml", "")
+    r = cli(env, "setup", "--no-sign")
+    assert r.exit_code == 0 and "/hooks" in r.output
+    doc = json.loads((home / ".codex/hooks.json").read_text())
+    assert doc["hooks"]["PreToolUse"] == [{"matcher": "mcp__.*", "hooks": [{"type": "command", "command": "rigseal hook codex", "timeout": 30}]}]
+    assert "codex on (trust it in Codex: /hooks)" in cli(env, "status").output
+    assert cli(env, "check").exit_code == 0  # hooks.json is in the lock
+    assert "already set up" in cli(env, "setup", "--no-sign").output

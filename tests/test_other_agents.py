@@ -199,3 +199,12 @@ def test_vscode_mac_path(tmp_path, monkeypatch):
 def test_empty_home_gives_nothing(tmp_path):
     for collect in (codex.collect, cursor.collect, vscode.collect, shared.collect):
         assert collect(tmp_path, tmp_path) == []
+
+
+def test_codex_hooks_json_is_tracked(tmp_path):
+    home, project = tmp_path / "home", tmp_path / "proj"
+    write(home / ".codex/hooks.json", json.dumps({"hooks": {"PreToolUse": []}}))
+    write(project / ".codex/hooks.json", json.dumps({"hooks": {"Stop": []}}))
+    items = codex.collect(home, project)
+    assert rows(items) == {("codex", "user", "settings", "hooks.json"), ("codex", "project", "settings", "hooks.json")}
+    assert next(i for i in items if i.scope == "user").details == {"risky_keys": ["hooks"], "hook_events": ["PreToolUse"]}

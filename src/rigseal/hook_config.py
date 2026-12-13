@@ -4,6 +4,7 @@ date; every other setting and hook is kept as it is."""
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 from dataclasses import dataclass
@@ -14,10 +15,11 @@ from rigseal.readers import read_json
 
 CLAUDE_COMMAND = "rigseal hook claude-code"
 CURSOR_COMMAND = "rigseal hook cursor"
+CODEX_COMMAND = "rigseal hook codex"
 
 
-def _claude(matcher: str, **more: object) -> dict:
-    return {"matcher": matcher, "hooks": [{"type": "command", "command": CLAUDE_COMMAND, "timeout": 30, **more}]}
+def _claude(matcher: str, command: str = CLAUDE_COMMAND, **more: object) -> dict:
+    return {"matcher": matcher, "hooks": [{"type": "command", "command": command, "timeout": 30, **more}]}
 
 
 @dataclass
@@ -42,6 +44,12 @@ def targets(home: Path) -> list[Target]:
         }
         probes = {"SessionStart": "startup", "PreToolUse": "mcp__probe__tool", "ConfigChange": "user_settings"}
         found.append(Target("claude-code", home / ".claude" / "settings.json", CLAUDE_COMMAND, wanted, {}, probes))
+    codex_home = Path(os.environ["CODEX_HOME"]) if os.environ.get("CODEX_HOME") else home / ".codex"
+    if codex_home.is_dir():
+        # Same shape as Claude Code's. Codex has no way to block on a crashed hook; rigseal denies on its own errors.
+        wanted = {"SessionStart": _claude("startup|resume", CODEX_COMMAND), "PreToolUse": _claude("mcp__.*", CODEX_COMMAND)}
+        probes = {"SessionStart": "startup", "PreToolUse": "mcp__probe__tool"}
+        found.append(Target("codex", codex_home / "hooks.json", CODEX_COMMAND, wanted, {}, probes))
     if (home / ".cursor").is_dir():
         wanted = {"sessionStart": {"command": CURSOR_COMMAND}, "beforeMCPExecution": {"command": CURSOR_COMMAND, "failClosed": True}}
         found.append(Target("cursor", home / ".cursor" / "hooks.json", CURSOR_COMMAND, wanted, {"version": 1}))

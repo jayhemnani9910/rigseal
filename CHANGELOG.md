@@ -28,6 +28,8 @@ Second audit. Security fixes first.
 - The GitHub Action fails (exit 2) when it can't fetch the base commit, instead of quietly checking against the pull request's own signer list.
 - `setup` lists high findings before it asks, since locking approves them. It used to mention them after.
 - `rigseal setup --remove` takes rigseal's hooks out and leaves every other hook alone. Uninstalling without it left hooks that deny every MCP call.
+- Codex MCP gate: `rigseal hook codex` denies calls to a changed Codex MCP server, and `setup` adds it to `~/.codex/hooks.json`. Codex runs it only after you trust it in `/hooks`. Built from Codex's documented hook format; not yet tried against a live Codex.
+- Codex `hooks.json` (user and project) is tracked.
 
 ## 0.1.0 (2026-11-09)
 

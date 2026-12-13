@@ -59,7 +59,7 @@ uv tool uninstall rigseal
 |---|---|---|
 | Claude Code | yes | yes |
 | Cursor | yes | yes |
-| Codex | yes | no |
+| Codex | yes | yes, once you trust the hook in Codex's `/hooks` |
 | VS Code / Copilot | yes | no |
 
 `~/.agents/skills` is tracked too.

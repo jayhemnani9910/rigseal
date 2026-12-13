@@ -292,7 +292,7 @@ def _notes(item: Item) -> str:
 
 def _hook_state(target: hook_config.Target) -> str:
     if not hook_config.missing(target):
-        return "[green]on[/green]"
+        return "[green]on[/green]" + (" (trust it in Codex: /hooks)" if target.agent == "codex" else "")
     return "[yellow]out of date[/yellow], run `rigseal setup`" if hook_config.installed(target) else "[yellow]missing[/yellow]"
 
 
@@ -569,6 +569,8 @@ def setup(
     for target, _ in todo:
         hook_config.add(target)
         out.print(f"[green]hooks on[/green] for {target.agent}")
+        if target.agent == "codex":
+            out.print("Codex skips a new hook until you trust it: start Codex and run /hooks.")
     if not fresh:
         out.print("Your settings changed, so run `rigseal approve` once to accept the new hooks.")
         return
@@ -665,16 +667,20 @@ def scan(
         raise typer.Exit(1)
 
 
-AGENTS = ("claude-code", "cursor")
+AGENTS = ("claude-code", "cursor", "codex")
 GATE_EVENTS = ("PreToolUse", "beforeMCPExecution")  # run before every MCP call: these read config files only
 
 
 def _session_folder(agent: str, payload: dict) -> Path:
     """The folder the agent's session belongs to. Claude Code's `cwd` follows every `cd`, so the project folder it
-    gives its hooks comes first. Cursor sends its workspace folders."""
+    gives its hooks comes first. Cursor sends its workspace folders, and so does Codex, ahead of its `cwd`."""
     roots = payload.get("workspace_roots")
-    fixed = os.environ.get("CLAUDE_PROJECT_DIR") if agent == "claude-code" else None
-    for value in (fixed, payload.get("cwd"), roots[0] if isinstance(roots, list) and roots else None):
+    root = roots[0] if isinstance(roots, list) and roots else None
+    if agent == "codex":
+        order = (root, payload.get("workspace_cwd"), payload.get("cwd"))
+    else:
+        order = (os.environ.get("CLAUDE_PROJECT_DIR") if agent == "claude-code" else None, payload.get("cwd"), root)
+    for value in order:
         if isinstance(value, str) and value:
             return Path(value)
     return Path.cwd()
@@ -695,7 +701,7 @@ def _planted_rigseal_dir(project: Path | None) -> str | None:
 
 @app.command()
 def hook(
-    agent: Annotated[str, typer.Argument(help="claude-code or cursor")],
+    agent: Annotated[str, typer.Argument(help="claude-code, cursor or codex")],
     home: HomeOpt = Path.home(),
 ) -> None:
     """Run as an agent hook: reads the hook's JSON on stdin, prints the agent's JSON reply. See README for setup."""
@@ -732,6 +738,8 @@ def hook(
     try:
         if agent == "claude-code":
             reply, code = hooks.claude_code(payload, found, paths, note, broken)
+        elif agent == "codex":
+            reply, code = hooks.codex(payload, found, note, broken)
         else:
             reply, code = hooks.cursor(payload, found, note, broken)
     except Exception as e:  # a reply that can't be built must not read as "allow"
