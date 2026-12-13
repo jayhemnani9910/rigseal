@@ -42,7 +42,7 @@ def collect(home: Path, project: Path | None) -> list[Item]:
 
     if project is not None:
         _config(project / ".codex" / "config.toml", "project", items)
-        items += _hooks(project / ".codex" / "hooks.json", "project")
+        items += _hooks(project / ".codex" / "hooks.json", "project", within=project)
         items += skill_dirs(project / ".codex" / "skills", "project", within=project)
     return items
 
@@ -56,7 +56,9 @@ def _config(path: Path, scope: str, items: list[Item]) -> dict | None:
     return data
 
 
-def _hooks(path: Path, scope: str) -> list[Item]:
+def _hooks(path: Path, scope: str, within: Path | None = None) -> list[Item]:
+    if (path.exists() or path.is_symlink()) and common.escapes(path, within):  # a link here or in a parent
+        return [common.link_item(AGENT, path, scope, "settings", path.name)]
     data = read_json(path)
     if data is None:
         return []

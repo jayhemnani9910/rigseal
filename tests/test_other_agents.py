@@ -208,3 +208,12 @@ def test_codex_hooks_json_is_tracked(tmp_path):
     items = codex.collect(home, project)
     assert rows(items) == {("codex", "user", "settings", "hooks.json"), ("codex", "project", "settings", "hooks.json")}
     assert next(i for i in items if i.scope == "user").details == {"risky_keys": ["hooks"], "hook_events": ["PreToolUse"]}
+
+
+def test_codex_project_hooks_json_linking_out_is_not_read(tmp_path):
+    home, project = tmp_path / "home", tmp_path / "proj"
+    write(tmp_path / "outside.json", json.dumps({"hooks": {"Stop": []}}))
+    (project / ".codex").mkdir(parents=True)
+    os.symlink(tmp_path / "outside.json", project / ".codex/hooks.json")
+    [item] = codex.collect(home, project)
+    assert item.details["outside_project"] is True and item.raw is None
