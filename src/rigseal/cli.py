@@ -6,7 +6,6 @@ import shutil
 import sys
 import time
 from collections import Counter
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated
@@ -17,12 +16,23 @@ from rich.markup import escape
 from rich.table import Table
 
 from rigseal import lock as lk
-from rigseal import hook_config, hooks, rules, sarif, signing
+from rigseal import hook_config, rules, sarif, signing
 from rigseal import watch as wt
-from rigseal.cache import Cache, cache_path
-from rigseal.capabilities import enrich
-from rigseal.collectors import AGENTS_OF, COLLECTORS
-from rigseal.model import CollectError, Finding, Item, one_scan
+from rigseal.core import (
+    AGENTS,
+    Ctx,
+    NotSetUp,
+    distrust,
+    drift,
+    inventory,
+    load_ctx,
+    lock_problems,
+    resolve_paths,
+    run_hook,
+    signature_problems,
+)
+from rigseal.core import changes as _changes
+from rigseal.model import CollectError, Finding, Item
 from rigseal.signing import SignError
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -59,23 +69,6 @@ def safe(text: object) -> str:
     return escape("".join(ch if ch.isprintable() else ch.encode("unicode_escape").decode() for ch in plain))
 
 
-def inventory(home: Path, project: Path | None, errors: dict[str, str] | None = None, files: bool = True) -> list[Item]:
-    """Everything the agents load. With `errors`, an agent whose config can't be read is recorded there and skipped.
-    Without `files`, only config files are read: enough for MCP servers, and nothing else in the result can be trusted."""
-    items: list[Item] = []
-    with one_scan(files):
-        for collect in COLLECTORS:
-            try:
-                items += collect(home, project)
-            except Exception as e:
-                if errors is None:
-                    raise
-                errors.update(dict.fromkeys(AGENTS_OF[collect], str(e) or type(e).__name__))
-    if files:
-        cache = Cache(cache_path(home))
-        enrich(items, cache)
-        cache.save()
-    return items
 
 
 def _fail(message: str) -> typer.Exit:
@@ -83,50 +76,18 @@ def _fail(message: str) -> typer.Exit:
     return typer.Exit(2)
 
 
-def project_root(start: Path, home: Path) -> Path:
-    """You or the agent may be in a subfolder; the project's lock and config live at its top."""
-    start, home = start.resolve(), home.expanduser().resolve()
-    for folder in (start, *start.parents):
-        if folder == home:
-            break
-        if (folder / lk.REPO_LOCK_NAME).exists() or (folder / ".git").exists():
-            return folder
-    return start
 
 
-def _paths(home: Path, project: Path | None) -> tuple[Path, Path | None]:
-    """Resolve paths. Without --project, the project is the repo around the current folder, as it is for the hooks.
-    The project is None when it is the home folder itself, so user config isn't counted twice."""
-    home = home.expanduser().resolve()
-    project = project_root(Path.cwd(), home) if project is None else project.resolve()
-    return home, None if project == home else project
-
-
-@dataclass
-class Ctx:
-    home: Path
-    project: Path | None
-    items: list[Item]
-    current: lk.Current
-    repo: lk.Lock | None
-    machine: lk.Lock | None
-
-    @property
-    def project_key(self) -> str:
-        return str(self.project) if self.project else ""
-
-
-def _load(home: Path, project: Path | None, errors: dict[str, str] | None = None, files: bool = True) -> Ctx:
-    home, proj = _paths(home, project)
-    items = inventory(home, proj, errors, files)
-    repo = lk.read_lock(lk.repo_lock_path(proj), repo=True) if proj else None
-    machine = lk.read_lock(lk.machine_lock_path(home))
-    return Ctx(home, proj, items, lk.split(items, home, proj or home), repo, machine)
+def changes(ctx: Ctx, repo_only: bool) -> list[lk.Change]:
+    try:
+        return _changes(ctx, repo_only)
+    except NotSetUp as e:
+        raise _fail(str(e)) from e
 
 
 def load(home: Path, project: Path | None) -> Ctx:
     try:
-        return _load(home, project)
+        return load_ctx(home, project)
     except CollectError as e:
         raise _fail(str(e)) from e
 
@@ -149,92 +110,8 @@ def change_findings(ctx: Ctx, found: list[lk.Change]) -> dict[str, list[Finding]
     return out
 
 
-def changes(ctx: Ctx, repo_only: bool) -> list[lk.Change]:
-    """Drift against the locks. A missing repo lock counts as empty, so a fresh clone's MCP servers show as added."""
-    result = lk.diff_entries(ctx.repo.items if ctx.repo else {}, ctx.current.repo, "repo")
-    if not repo_only:
-        if ctx.machine is None:
-            raise _fail(f"no machine lock at {lk.machine_lock_path(ctx.home)}. Run `rigseal setup` first.")
-        result += lk.diff_entries(ctx.machine.items, ctx.current.machine, "machine")
-        result += lk.diff_entries(ctx.machine.projects.get(ctx.project_key, {}), ctx.current.local, "machine")
-    return result
 
 
-def drift(ctx: Ctx) -> tuple[list[lk.Change], str | None]:
-    """All drift, for hooks and watch. Without a machine lock rigseal is not set up: nothing is checked, a note says so."""
-    if ctx.machine is None:
-        return [], f"rigseal is not set up (no {lk.machine_lock_path(ctx.home)}); run `rigseal setup`."
-    problems = distrust(ctx)
-    return changes(ctx, repo_only=False), "; ".join(problems) or None
-
-
-def distrust(ctx: Ctx) -> list[str]:
-    """A lock that fails its signature approves nothing: empty it here, so everything it listed shows as a change.
-    Returns what was wrong. The emptied lock still says it was signed, so approving can't quietly drop signing."""
-    problems = []
-    for name in ("repo", "machine"):
-        lock = getattr(ctx, name)
-        if lock and (bad := lock_problems(ctx, lock, False)):
-            problems += bad
-            setattr(ctx, name, lk.Lock(lock.path, signed_by=lock.signed_by))
-    return problems
-
-
-def item_paths(ctx: Ctx) -> dict[str, str]:
-    """Key -> absolute path, for current items and for locked ones that are gone."""
-    out = {}
-    locked = [(ctx.repo.items if ctx.repo else {}, ctx.project or ctx.home)]
-    if ctx.machine:
-        locked += [(ctx.machine.items, ctx.home), *((v, ctx.home) for v in ctx.machine.projects.values())]
-    for entries, base in locked:
-        for key, e in entries.items():
-            path = str(e.get("path", ""))
-            out[key] = str(ctx.home / path[2:] if path.startswith("~/") else base / path)
-    out.update({lk.item_key(i): i.path for i in ctx.items})
-    return out
-
-
-def lock_problems(ctx: Ctx, lock: lk.Lock, require: bool, allowed: Path | None = None) -> list[str]:
-    """Signature problems of one lock. A list inside the repo can be edited along with the lock, so the repo lock
-    must also pass a list from outside it when there is one."""
-    machine_list = lk.rigseal_dir(ctx.home) / "allowed_signers"
-    project = ctx.project if ctx.project and lock.path == lk.repo_lock_path(ctx.project) else None
-    named = allowed or (Path(v).expanduser() if (v := os.environ.get("RIGSEAL_ALLOWED_SIGNERS")) else None)
-    outside = (named or (machine_list if machine_list.is_file() else None)) if project else None
-    signers = signing.allowed_signers_for(project / ".rigseal" / "allowed_signers" if project else machine_list, ctx.project)
-
-    sig = lock.sig_path
-    if sig.is_symlink() or (sig.exists() and (not sig.is_file() or sig.stat().st_size > MAX_SIG_BYTES)):
-        return [f"{sig} is not a signature file"]
-    if not sig.exists():
-        if lock.signed_by:
-            return [f"{lock.path} says it is signed by {lock.signed_by} but {lock.sig_path.name} is missing"]
-        if require or signers.is_file() or (project and named):  # once signers are set up, unsigned is not ok
-            return [f"{lock.path} is not signed"]
-        return []
-    if not lock.signed_by:
-        return [f"{lock.path} has a signature but no signedBy"]
-    lists = ([signers] if signers.is_file() or outside is None else []) + ([outside] if outside else [])
-    try:
-        for signer_list in dict.fromkeys(lists):
-            signing.verify(lock.path, lock.signed_by, signer_list)
-    except SignError as e:
-        return [str(e)]
-    if require and project and outside is None and signers.is_relative_to(project):
-        return [f"{lock.path} is only checked against a signer list inside the repo, which anyone who can edit the lock can change. Pass --allowed-signers."]
-    return []
-
-
-def signature_problems(ctx: Ctx, repo_only: bool, require: bool, allowed: Path | None = None) -> list[str]:
-    problems = []
-    if ctx.repo and ctx.project:
-        problems += lock_problems(ctx, ctx.repo, require, allowed)
-    if ctx.machine and not repo_only:
-        problems += lock_problems(ctx, ctx.machine, require)
-    return problems
-
-
-MAX_SIG_BYTES = 64 * 1024  # an SSH signature is a few hundred bytes
 SEV_STYLE = {"high": "red", "medium": "yellow", "low": "dim"}
 
 
@@ -327,7 +204,7 @@ def status(
     if not show_all and not as_json:
         _print_summary(load(home, project))
         return
-    home, proj = _paths(home, project)
+    home, proj = resolve_paths(home, project)
     try:
         items = inventory(home, proj)
     except CollectError as e:
@@ -643,7 +520,7 @@ def scan(
     """Run the rules on everything your agents load, approved or not."""
     if fail_on not in (*rules.SEVERITIES, "never"):
         raise _fail("--fail-on must be high, medium, low or never")
-    home, proj = _paths(home, project)
+    home, proj = resolve_paths(home, project)
     try:
         items = inventory(home, proj)
     except CollectError as e:
@@ -667,36 +544,6 @@ def scan(
         raise typer.Exit(1)
 
 
-AGENTS = ("claude-code", "cursor", "codex")
-GATE_EVENTS = ("PreToolUse", "beforeMCPExecution")  # run before every MCP call: these read config files only
-
-
-def _session_folder(agent: str, payload: dict) -> Path:
-    """The folder the agent's session belongs to. Claude Code's `cwd` follows every `cd`, so the project folder it
-    gives its hooks comes first. Cursor sends its workspace folders, and so does Codex, ahead of its `cwd`."""
-    roots = payload.get("workspace_roots")
-    root = roots[0] if isinstance(roots, list) and roots else None
-    if agent == "codex":
-        order = (root, payload.get("workspace_cwd"), payload.get("cwd"))
-    else:
-        order = (os.environ.get("CLAUDE_PROJECT_DIR") if agent == "claude-code" else None, payload.get("cwd"), root)
-    for value in order:
-        if isinstance(value, str) and value:
-            return Path(value)
-    return Path.cwd()
-
-
-def _planted_rigseal_dir(project: Path | None) -> str | None:
-    """RIGSEAL_DIR moves the machine lock. Relative, or inside the project, it is a lock the repo can write itself
-    (project settings can set env for hooks), so nothing it approves counts."""
-    value = os.environ.get("RIGSEAL_DIR")
-    if not value:
-        return None
-    if not Path(value).is_absolute():
-        return "RIGSEAL_DIR is a relative path, so the repo decides which lock is used"
-    if project and Path(value).resolve().is_relative_to(project.resolve()):
-        return "RIGSEAL_DIR points inside this project, so the repo can write its own lock"
-    return None
 
 
 @app.command()
@@ -707,46 +554,11 @@ def hook(
     """Run as an agent hook: reads the hook's JSON on stdin, prints the agent's JSON reply. See README for setup."""
     if agent not in AGENTS:
         raise _fail(f"agent must be one of: {', '.join(AGENTS)}")
-    try:
-        payload = json.loads(sys.stdin.read() or "{}")
-    except (ValueError, RecursionError) as e:  # input that can't be read can't be checked; exit code 2 blocks, for both agents
-        typer.echo("rigseal: could not read the hook input, so nothing was checked.", err=True)
-        raise typer.Exit(2) from e
-    if not isinstance(payload, dict):
-        payload = {}
-    errors: dict[str, str] = {}
-    gate = payload.get("hook_event_name") in GATE_EVENTS
-    project: Path | None = None
-    try:
-        where = _session_folder(agent, payload)
-        ctx = _load(home, project_root(where, home) if where.is_dir() else home, errors, files=not gate)
-        project = ctx.project
-        found, note = drift(ctx)
-        if gate:  # no file was hashed, so only what the configs say about MCP servers means anything
-            found = [c for c in found if c.key.split("/", 3)[2:3] == ["mcp"]]
-        paths = item_paths(ctx)
-        found = [c for c in found if c.key.split("/", 1)[0] not in errors]  # an unreadable agent's items only look removed
-        if errors:
-            note = " ".join(filter(None, [note, f"rigseal could not read the config of: {', '.join(sorted(errors))}."]))
-        broken = errors.get(agent)
-    except Exception as e:  # noqa: BLE001  never crash the agent, and never let a failed check open the MCP gate
-        found, note, paths, broken = [], f"rigseal could not check the agent setup: {e}", {}, str(e) or type(e).__name__
-    if not lk.machine_lock_path(home.expanduser().resolve()).exists():
-        broken = None  # not set up yet: hooks never block
-    if gate and (planted := _planted_rigseal_dir(project)):
-        broken = planted
-    try:
-        if agent == "claude-code":
-            reply, code = hooks.claude_code(payload, found, paths, note, broken)
-        elif agent == "codex":
-            reply, code = hooks.codex(payload, found, note, broken)
-        else:
-            reply, code = hooks.cursor(payload, found, note, broken)
-    except Exception as e:  # a reply that can't be built must not read as "allow"
-        typer.echo(f"rigseal: could not answer the hook: {hooks.show(e, 300)}", err=True)
-        raise typer.Exit(2) from e
+    reply, problem, code = run_hook(agent, home, sys.stdin.read())
+    if problem:
+        typer.echo(problem, err=True)
     if reply is not None:
-        typer.echo(json.dumps(reply))
+        typer.echo(reply)
     raise typer.Exit(code)
 
 
@@ -767,7 +579,7 @@ def watch(
 
     def check() -> wt.Result:
         try:
-            ctx = _load(home, project)
+            ctx = load_ctx(home, project)
         except CollectError as e:  # e.g. a config caught half-written by an editor: keep the last result, try again
             say_once(f"error: {e}")
             return state.get("result") or wt.Result([], [], {})

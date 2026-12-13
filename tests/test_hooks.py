@@ -360,3 +360,22 @@ def test_codex_plugin_server_matches_by_server_name():
     found = [Change("codex/plugin/mcp/github:gh", "changed", "machine")]
     reply, _ = hooks.codex({"hook_event_name": "PreToolUse", "tool_name": "mcp__gh__issues"}, found, None)
     assert reply["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_hook_starts_without_the_cli(env):
+    import subprocess
+    import sys
+
+    home, project = env
+    rewrite_db(project)
+    code = (
+        "import sys; from pathlib import Path; from rigseal import main\n"
+        f"Path.home = lambda: Path({str(home)!r})\n"
+        "sys.argv = ['rigseal', 'hook', 'claude-code']\n"
+        "try:\n    main.main()\n"
+        "finally:\n    print('LOADED' if {'typer', 'rich'} & set(sys.modules) else 'LEAN', file=sys.stderr)\n"
+    )
+    payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "mcp__db__q", "cwd": str(project)})
+    r = subprocess.run([sys.executable, "-c", code], input=payload, capture_output=True, text=True)
+    assert r.returncode == 0 and "LEAN" in r.stderr, r.stderr
+    assert json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"

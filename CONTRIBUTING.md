@@ -19,6 +19,7 @@ You need Python 3.12+, [uv](https://docs.astral.sh/uv/), and `ssh-keygen` for th
 | Add or tune a config rule | `src/rigseal/rules.py` |
 | Add or tune a text rule for skills | `src/rigseal/text_rules.py` |
 | What a hook replies to the agent | `src/rigseal/hooks.py` |
+| Loading the locks, drift, answering a hook (no typer or rich here, hooks must start fast) | `src/rigseal/core.py` |
 | Commands and output | `src/rigseal/cli.py` |
 
 New rules also need a line in the table in `docs/reference.md` and in `RULES` in `src/rigseal/sarif.py`.
