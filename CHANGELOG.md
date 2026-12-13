@@ -23,6 +23,7 @@ Second audit. Security fixes first.
 - `status` and `setup` check that rigseal's Claude Code hook sits under a matcher that fires for MCP calls. One moved under `Bash` showed as on; `setup` now adds a working one.
 - `diff` and `check` before setup point to `rigseal setup`.
 - R3 flags project settings whose `env` steers hooks and rigseal itself: `RIGSEAL_DIR`, `PATH`, `PYTHONPATH`, `LD_PRELOAD`, `NODE_OPTIONS`, `HOME` and similar. A repo could use them to point the hook at an empty lock folder.
+- The MCP gate denies every call when `RIGSEAL_DIR` is relative or inside the project, where the repo could plant its own machine lock.
 
 ## 0.1.0 (2026-11-09)
 

@@ -655,6 +655,19 @@ def _session_folder(agent: str, payload: dict) -> Path:
     return Path.cwd()
 
 
+def _planted_rigseal_dir(project: Path | None) -> str | None:
+    """RIGSEAL_DIR moves the machine lock. Relative, or inside the project, it is a lock the repo can write itself
+    (project settings can set env for hooks), so nothing it approves counts."""
+    value = os.environ.get("RIGSEAL_DIR")
+    if not value:
+        return None
+    if not Path(value).is_absolute():
+        return "RIGSEAL_DIR is a relative path, so the repo decides which lock is used"
+    if project and Path(value).resolve().is_relative_to(project.resolve()):
+        return "RIGSEAL_DIR points inside this project, so the repo can write its own lock"
+    return None
+
+
 @app.command()
 def hook(
     agent: Annotated[str, typer.Argument(help="claude-code or cursor")],
@@ -672,9 +685,11 @@ def hook(
         payload = {}
     errors: dict[str, str] = {}
     gate = payload.get("hook_event_name") in GATE_EVENTS
+    project: Path | None = None
     try:
         where = _session_folder(agent, payload)
         ctx = _load(home, project_root(where, home) if where.is_dir() else home, errors, files=not gate)
+        project = ctx.project
         found, note = drift(ctx)
         if gate:  # no file was hashed, so only what the configs say about MCP servers means anything
             found = [c for c in found if c.key.split("/", 3)[2:3] == ["mcp"]]
@@ -687,6 +702,8 @@ def hook(
         found, note, paths, broken = [], f"rigseal could not check the agent setup: {e}", {}, str(e) or type(e).__name__
     if not lk.machine_lock_path(home.expanduser().resolve()).exists():
         broken = None  # not set up yet: hooks never block
+    if gate and (planted := _planted_rigseal_dir(project)):
+        broken = planted
     try:
         if agent == "claude-code":
             reply, code = hooks.claude_code(payload, found, paths, note, broken)

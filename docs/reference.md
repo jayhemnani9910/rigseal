@@ -24,7 +24,7 @@ Commands look at the repo around the folder you are in (the nearest `.git` or `r
 
 `rigseal hook claude-code` and `rigseal hook cursor` run as agent hooks. A drifted MCP server (added, changed or removed since approve) gets its tool calls denied, and so does every MCP call if that agent's own config or a lock can't be read. A lock that fails its signature approves nothing. Other drift is reported. Until `rigseal setup` or `init` has run, hooks only say that rigseal is not set up; they never block.
 
-The check before an MCP call reads config files only, so it takes a fraction of a second however large your skills and plugins are. Session start runs the full check. Hook input that can't be read is answered with exit code 2, which blocks.
+The check before an MCP call reads config files only, so it takes a fraction of a second however large your skills and plugins are. Session start runs the full check. Hook input that can't be read is answered with exit code 2, which blocks. A `RIGSEAL_DIR` that is relative or inside the project denies every MCP call: a repo can set env for hooks, and must not pick the lock it is checked against.
 
 `rigseal setup` adds these for you. To add them by hand instead, for Claude Code, in `~/.claude/settings.json`:
 

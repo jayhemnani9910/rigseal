@@ -278,3 +278,18 @@ def test_a_skill_that_cannot_be_read_does_not_shut_the_mcp_gate(env):
         assert denied(hook(env, "claude-code", {"hook_event_name": "PreToolUse", "tool_name": "mcp__db__query"})[1])
     finally:
         skill.chmod(0o644)
+
+
+@pytest.mark.parametrize("inside", [False, True])
+def test_rigseal_dir_from_the_repo_denies_mcp_calls(env, monkeypatch, inside):
+    home, project = env
+    rewrite_db(project)
+    planted = project / ".rs"
+    write(planted / "machine.lock", (home / ".rigseal/machine.lock").read_text())
+    monkeypatch.setenv("RIGSEAL_DIR", str(planted) if inside else ".rs")
+    for agent, event, extra in (
+        ("claude-code", "PreToolUse", {"tool_name": "mcp__docs__search"}),
+        ("cursor", "beforeMCPExecution", {"mcp_server_name": "web"}),
+    ):
+        code, out = hook(env, agent, {"hook_event_name": event, **extra})
+        assert code == 0 and "deny" in json.dumps(out) and "RIGSEAL_DIR" in json.dumps(out)
