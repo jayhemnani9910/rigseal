@@ -24,6 +24,7 @@ Second audit. Security fixes first.
 - `diff` and `check` before setup point to `rigseal setup`.
 - R3 flags project settings whose `env` steers hooks and rigseal itself: `RIGSEAL_DIR`, `PATH`, `PYTHONPATH`, `LD_PRELOAD`, `NODE_OPTIONS`, `HOME` and similar. A repo could use them to point the hook at an empty lock folder.
 - The MCP gate denies every call when `RIGSEAL_DIR` is relative or inside the project, where the repo could plant its own machine lock.
+- R2 and R16 read a whole command line written into `command` (`"bash -c ..."`, `"npx -y pkg"`). Before, these were missed.
 
 ## 0.1.0 (2026-11-09)
 

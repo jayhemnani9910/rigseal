@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from collections.abc import Callable
 from pathlib import PurePath
 
@@ -23,6 +24,7 @@ INLINE_FLAGS = {"-c", "/c", "-command", "-encodedcommand", "-e", "--eval", "-ec"
 INTERPRETERS = {"python", "python3", "node", "perl", "ruby", "deno", "bun"}
 TEMP_DIRS = ("/tmp/", "/var/tmp/", "/dev/shm/")
 RUNNERS = {"npx": 0, "bunx": 0, "uvx": 0, "pnpx": 0}  # package is the first non-flag arg
+SPLIT_PROGRAMS = SHELLS | INTERPRETERS | set(RUNNERS) | {"pnpm"}  # read a whole command line in `command` for these
 BASE_URL_ENV = re.compile(r"(_BASE_URL|_API_URL|_ENDPOINT|^HTTPS?_PROXY|^ALL_PROXY)$", re.I)
 # Env that changes which program a hook runs, what it loads, or where rigseal looks for its locks.
 HOOK_ENV = re.compile(r"^(RIGSEAL_\w*|PATH|PYTHON(PATH|HOME|STARTUP)|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_\w+|NODE_OPTIONS|HOME|CLAUDE_PROJECT_DIR|CLAUDE_CONFIG_DIR|CODEX_HOME|XDG_CACHE_HOME)$", re.I)
@@ -43,7 +45,13 @@ def _mcp_parts(item: Item) -> tuple[str, list[str]] | None:
     if not isinstance(cfg, dict) or "command" not in cfg:
         return None
     args = cfg.get("args") or []
-    return str(cfg["command"]), [str(a) for a in args] if isinstance(args, list) else []
+    cmd, args = str(cfg["command"]), [str(a) for a in args] if isinstance(args, list) else []
+    if not args and (words := cmd.split(None, 1))[1:] and _base(words[0]).rstrip("0123456789.") in SPLIT_PROGRAMS:
+        try:  # the whole command line in `command`, as some configs write it
+            cmd, *args = shlex.split(cmd)
+        except ValueError:
+            cmd, *args = cmd.split()
+    return cmd, args
 
 
 def _inline_shell_flag(base: str, args: list[str]) -> str | None:

