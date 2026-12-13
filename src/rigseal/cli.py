@@ -70,13 +70,9 @@ def safe(text: object) -> str:
     return escape("".join(ch if ch.isprintable() else ch.encode("unicode_escape").decode() for ch in plain))
 
 
-
-
 def _fail(message: str) -> typer.Exit:
     err.print(f"[red]error:[/red] {safe(message)}")
     return typer.Exit(2)
-
-
 
 
 def changes(ctx: Ctx, repo_only: bool) -> list[lk.Change]:
@@ -109,8 +105,6 @@ def change_findings(ctx: Ctx, found: list[lk.Change]) -> dict[str, list[Finding]
         if here:
             out[c.key] = here
     return out
-
-
 
 
 SEV_STYLE = {"high": "red", "medium": "yellow", "low": "dim"}
@@ -555,8 +549,6 @@ def scan(
         out.print(", ".join(f"{n} {s}" for s, n in counts.items()) + hidden if findings else "no findings")
     if fail_on != "never" and any(rules.SEVERITIES.index(f.severity) <= rules.SEVERITIES.index(fail_on) for f in findings):
         raise typer.Exit(1)
-
-
 
 
 @app.command()
