@@ -10,3 +10,5 @@ build/
 # /audit outputs
 graphify-out/
 .audit/
+
+.proj/
