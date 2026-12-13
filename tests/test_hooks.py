@@ -394,3 +394,15 @@ def test_input_that_is_not_text_blocks(env):
     home, project = env
     r = run(app, ["hook", "claude-code", "--home", str(home)], input=b"\xff\xfe{}")
     assert r.exit_code == 2 and "could not read the hook input" in r.output
+
+
+@pytest.mark.parametrize("relative", [False, True])
+def test_home_inside_the_project_denies_mcp_calls(env, monkeypatch, relative):
+    from rigseal.core import run_hook
+
+    home, project = env
+    write(project / ".rigseal/machine.lock", (home / ".rigseal/machine.lock").read_text())
+    monkeypatch.chdir(project)
+    payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "mcp__db__q", "cwd": str(project)}).encode()
+    out, _, code = run_hook("claude-code", Path(".") if relative else project, payload)
+    assert code == 0 and "deny" in out and "HOME" in out

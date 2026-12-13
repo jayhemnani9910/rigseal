@@ -328,3 +328,12 @@ def test_setup_adds_codex_hooks_and_says_to_trust_them(env):
     assert "codex on (trust it in Codex: /hooks)" in cli(env, "status").output
     assert cli(env, "check").exit_code == 0  # hooks.json is in the lock
     assert "already set up" in cli(env, "setup", "--no-sign").output
+
+
+def test_setup_refuses_a_lock_folder_the_hooks_would_not_trust(env, monkeypatch):
+    home, _ = env
+    monkeypatch.setenv("RIGSEAL_DIR", ".rs")
+    before = (home / ".claude/settings.json").read_text()
+    r = cli(env, "setup", "--no-sign")
+    assert r.exit_code == 2 and "RIGSEAL_DIR" in r.output
+    assert (home / ".claude/settings.json").read_text() == before

@@ -189,16 +189,31 @@ def _session_folder(agent: str, payload: dict) -> Path:
     return Path.cwd()
 
 
-def _planted_rigseal_dir(project: Path | None) -> str | None:
-    """RIGSEAL_DIR moves the machine lock. Relative, or inside the project, it is a lock the repo can write itself
-    (project settings can set env for hooks), so nothing it approves counts."""
-    value = os.environ.get("RIGSEAL_DIR")
-    if not value:
-        return None
-    if not Path(value).is_absolute():
+def _account_home() -> Path:
+    """The account's own home folder, not $HOME, which a repo's settings can set for hooks."""
+    try:
+        import pwd
+
+        return Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+    except (ImportError, KeyError):
+        return Path.home().resolve()
+
+
+def planted_lock_dir(home: Path, where: Path) -> str | None:
+    """Why the machine lock folder can't be trusted, if it can't. $RIGSEAL_DIR and $HOME move it, and a repo's settings
+    can set env for hooks: relative, or inside the project, it is a lock the repo writes itself, so nothing it
+    approves counts. Checked before any lock is read."""
+    raw = os.environ.get("RIGSEAL_DIR")
+    if raw and not Path(raw).is_absolute():
         return "RIGSEAL_DIR is a relative path, so the repo decides which lock is used"
-    if project and Path(value).resolve().is_relative_to(project.resolve()):
-        return "RIGSEAL_DIR points inside this project, so the repo can write its own lock"
+    if not raw and not Path(str(home)).is_absolute():
+        return "HOME is a relative path, so the repo decides which lock is used"
+    lock_dir = lk.rigseal_dir(home.expanduser()).resolve()
+    start = where.resolve()
+    top = next((f for f in (start, *start.parents) if (f / lk.REPO_LOCK_NAME).exists() or (f / ".git").exists()), start)
+    if top != _account_home() and lock_dir.is_relative_to(top):
+        which = "RIGSEAL_DIR" if raw else "HOME"
+        return f"{which} puts the machine lock folder {lock_dir} inside this project, so the repo can write its own lock"
     return None
 
 
@@ -207,17 +222,18 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
     must not open the gate."""
     try:
         payload = json.loads(raw or b"{}")
-    except (ValueError, RecursionError):  # also bytes that aren't text  # input that can't be read can't be checked; exit code 2 blocks, for every agent
+    except (ValueError, RecursionError):  # also bytes that aren't text. Nothing can be checked; exit code 2 blocks
         return None, "rigseal: could not read the hook input, so nothing was checked.", 2
     if not isinstance(payload, dict):
         payload = {}
     errors: dict[str, str] = {}
     gate = payload.get("hook_event_name") in GATE_EVENTS
-    project: Path | None = None
+    planted = None
     try:
         where = _session_folder(agent, payload)
+        if gate and (planted := planted_lock_dir(home, where)):
+            raise CollectError(planted)  # don't read a lock the repo may have written: it can be huge or hostile
         ctx = load_ctx(home, project_root(where, home) if where.is_dir() else home, errors, files=not gate)
-        project = ctx.project
         found, note = drift(ctx)
         if gate:  # no file was hashed, so only what the configs say about MCP servers means anything
             found = [c for c in found if c.key.split("/", 3)[2:3] == ["mcp"]]
@@ -231,7 +247,7 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
     try:
         if not lk.machine_lock_path(home.expanduser().resolve()).exists():
             broken = None  # not set up yet: hooks never block
-        if gate and (planted := _planted_rigseal_dir(project)):
+        if planted:
             broken = planted
         if agent == "claude-code":
             reply, code = hooks.claude_code(payload, found, paths, note, broken)

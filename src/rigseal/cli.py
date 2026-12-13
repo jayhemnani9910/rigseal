@@ -27,6 +27,7 @@ from rigseal.core import (
     inventory,
     load_ctx,
     lock_problems,
+    planted_lock_dir,
     resolve_paths,
     run_hook,
     signature_problems,
@@ -416,6 +417,8 @@ def setup(
     if remove:
         _remove_hooks(home.expanduser().resolve(), yes)
         return
+    if bad := planted_lock_dir(home, project or Path.cwd()):  # the hooks would deny every MCP call
+        raise _fail(f"{bad}. Point RIGSEAL_DIR at an absolute folder outside the project.")
     if shutil.which("rigseal") is None:  # the hooks call `rigseal` by name; without it the MCP gate would silently not run
         raise _fail("`rigseal` is not on your PATH, so the hooks could not run. Install it with `uv tool install`, see the README.")
     ctx = load(home, project)
