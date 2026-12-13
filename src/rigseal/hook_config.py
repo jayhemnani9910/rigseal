@@ -29,7 +29,7 @@ class Target:
     command: str
     wanted: dict[str, dict]  # event -> the entry to add
     base: dict  # what a new file starts with
-    probes: dict[str, str] | None = None  # event -> a value its matcher must fire for (Claude Code); None: no matchers
+    probes: dict[str, tuple[str, ...]] | None = None  # event -> values its matcher must fire for; None: no matchers
 
 
 def targets(home: Path) -> list[Target]:
@@ -42,7 +42,7 @@ def targets(home: Path) -> list[Target]:
             "PreToolUse": _claude("mcp__.*", onFailure="block"),
             "ConfigChange": _claude("user_settings|project_settings|local_settings|skills"),
         }
-        probes = {"SessionStart": "startup", "PreToolUse": "mcp__probe__tool", "ConfigChange": "user_settings"}
+        probes = {"SessionStart": ("startup", "resume"), "PreToolUse": MCP_CALLS, "ConfigChange": CONFIG_SOURCES}
         found.append(Target("claude-code", home / ".claude" / "settings.json", CLAUDE_COMMAND, wanted, {}, probes))
     codex_home = Path(os.environ["CODEX_HOME"]) if os.environ.get("CODEX_HOME") else home / ".codex"
     if codex_home.is_dir():
@@ -51,7 +51,7 @@ def targets(home: Path) -> list[Target]:
             "SessionStart": _claude("startup|resume", CODEX_COMMAND),
             "PreToolUse": _claude("mcp__.*", CODEX_COMMAND, onFailure="block"),
         }
-        probes = {"SessionStart": "startup", "PreToolUse": "mcp__probe__tool"}
+        probes = {"SessionStart": ("startup", "resume"), "PreToolUse": MCP_CALLS}
         found.append(Target("codex", codex_home / "hooks.json", CODEX_COMMAND, wanted, {}, probes))
     if (home / ".cursor").is_dir():
         wanted = {"sessionStart": {"command": CURSOR_COMMAND}, "beforeMCPExecution": {"command": CURSOR_COMMAND, "failClosed": True}}
@@ -79,6 +79,9 @@ UP_TO_USER = ("command", "timeout")  # a full path to rigseal or a longer timeou
 
 
 EXACT_MATCHER = re.compile(r"^[A-Za-z0-9_\- ,|]*$")
+MCP_CALLS = ("mcp__*",)  # every MCP call: no sample can prove that, so only a matcher known to match all counts
+ALL_MCP_MATCHERS = (None, "", "*", ".*", "mcp__.*")
+CONFIG_SOURCES = ("user_settings", "project_settings", "local_settings", "skills")
 
 
 def fires(matcher: object, value: str) -> bool:
@@ -96,13 +99,19 @@ def fires(matcher: object, value: str) -> bool:
         return False
 
 
-def _ours(entries: list, command: str, probe: str | None = None) -> dict | None:
+def covers(matcher: object, probes: tuple[str, ...]) -> bool:
+    if probes == MCP_CALLS:
+        return matcher in ALL_MCP_MATCHERS
+    return all(fires(matcher, p) for p in probes)
+
+
+def _ours(entries: list, command: str, probes: tuple[str, ...] | None = None) -> dict | None:
     """The hook in an event's list that runs rigseal. Claude Code nests hooks under `hooks`, Cursor lists them flat.
-    With `probe`, only a hook whose group's matcher fires for it counts: one under `Bash` never sees an MCP call."""
+    With `probes`, only a hook whose group's matcher covers them counts: one under `Bash` never sees an MCP call."""
     for e in entries:
         if isinstance(e, dict):
             nested = e.get("hooks")
-            if probe is not None and isinstance(nested, list) and not fires(e.get("matcher"), probe):
+            if probes is not None and isinstance(nested, list) and not covers(e.get("matcher"), probes):
                 continue
             for h in nested if isinstance(nested, list) else [e]:
                 if isinstance(h, dict) and isinstance(h.get("command"), str) and h["command"].endswith(command):
@@ -110,7 +119,7 @@ def _ours(entries: list, command: str, probe: str | None = None) -> dict | None:
     return None
 
 
-def _probe(target: Target, event: str) -> str | None:
+def _probe(target: Target, event: str) -> tuple[str, ...] | None:
     return target.probes.get(event) if target.probes else None
 
 

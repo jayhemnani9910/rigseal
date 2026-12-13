@@ -337,3 +337,13 @@ def test_setup_refuses_a_lock_folder_the_hooks_would_not_trust(env, monkeypatch)
     r = cli(env, "setup", "--no-sign")
     assert r.exit_code == 2 and "RIGSEAL_DIR" in r.output
     assert (home / ".claude/settings.json").read_text() == before
+
+
+@pytest.mark.parametrize("event, matcher", [("PreToolUse", "mcp__(?!evil).*"), ("ConfigChange", "user_settings")])
+def test_hook_that_covers_only_some_calls_is_not_on(env, event, matcher):
+    home, _ = env
+    cli(env, "setup", "--no-sign")
+    doc = settings(home)
+    next(g for g in doc["hooks"][event] if g["hooks"][0]["command"] == "rigseal hook claude-code")["matcher"] = matcher
+    (home / ".claude/settings.json").write_text(json.dumps(doc))
+    assert "claude-code on" not in cli(env, "status").output
