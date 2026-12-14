@@ -26,7 +26,7 @@ Issues = "https://github.com/jayhemnani9910/rigseal/issues"
 Changelog = "https://github.com/jayhemnani9910/rigseal/blob/main/CHANGELOG.md"
 
 [project.scripts]
-rigseal = "rigseal.cli:app"
+rigseal = "rigseal.main:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

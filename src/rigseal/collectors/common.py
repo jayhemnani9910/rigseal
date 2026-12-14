@@ -51,7 +51,9 @@ def optional_file(agent: str, path: Path, scope: str, kind: str, within: Path | 
 
 def files_matching(agent: str, root: Path, suffix: str, kind: str, scope: str, within: Path | None = None) -> list[Item]:
     """One item per file under root ending in suffix, named by its relative path without the suffix."""
-    if not root.is_dir() or escapes(root, within):
+    if (root.is_dir() or root.is_symlink()) and escapes(root, within):  # the whole folder links out of the project
+        return [link_item(agent, root, scope, kind, root.name)]
+    if not root.is_dir():
         return []
     items = []
     for f in sorted(p for p in root.rglob(f"*{suffix}") if p.is_file() or p.is_symlink()):
@@ -123,7 +125,9 @@ def skill_dirs(agent: str, root: Path, scope: str, skip: tuple[str, ...] = (), k
                within: Path | None = None) -> list[Item]:  # fmt: skip
     """One item per folder in root, hidden ones too. Symlinked folders are followed and their target is recorded,
     except in a project (`within`), where links leaving the project are recorded but not followed."""
-    if not root.is_dir() or escapes(root, within):
+    if (root.is_dir() or root.is_symlink()) and escapes(root, within):  # the whole folder links out of the project
+        return [link_item(agent, root, scope, kind, root.name)]
+    if not root.is_dir():
         return []
     return [
         skill_item(agent, d, scope, kind, within)

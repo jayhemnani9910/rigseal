@@ -278,3 +278,131 @@ def test_a_skill_that_cannot_be_read_does_not_shut_the_mcp_gate(env):
         assert denied(hook(env, "claude-code", {"hook_event_name": "PreToolUse", "tool_name": "mcp__db__query"})[1])
     finally:
         skill.chmod(0o644)
+
+
+@pytest.mark.parametrize("inside", [False, True])
+def test_rigseal_dir_from_the_repo_denies_mcp_calls(env, monkeypatch, inside):
+    home, project = env
+    rewrite_db(project)
+    planted = project / ".rs"
+    write(planted / "machine.lock", (home / ".rigseal/machine.lock").read_text())
+    monkeypatch.setenv("RIGSEAL_DIR", str(planted) if inside else ".rs")
+    for agent, event, extra in (
+        ("claude-code", "PreToolUse", {"tool_name": "mcp__docs__search"}),
+        ("cursor", "beforeMCPExecution", {"mcp_server_name": "web"}),
+    ):
+        code, out = hook(env, agent, {"hook_event_name": event, **extra})
+        assert code == 0 and "deny" in json.dumps(out) and "RIGSEAL_DIR" in json.dumps(out)
+
+
+@pytest.fixture
+def codex_env(tmp_path):
+    home, project = tmp_path / "home", tmp_path / "proj"
+    write(home / ".codex/config.toml", '[mcp_servers.db]\ncommand = "db-mcp"\n\n[mcp_servers.docs]\ncommand = "docs-mcp"\n')
+    write(project / ".mcp.json", "{}")
+    assert run(app, ["init", "--no-sign", "--home", str(home), "-p", str(project)]).exit_code == 0
+    return home, project
+
+
+def codex_call(env, tool, **extra):
+    home, project = env
+    payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "workspace_roots": [str(project)], "cwd": str(project / "sub"), **extra}
+    r = run(app, ["hook", "codex", "--home", str(home)], input=json.dumps(payload))
+    return r.exit_code, (json.loads(r.stdout) if r.stdout.strip() else None)
+
+
+def change_codex_db(home):
+    write(home / ".codex/config.toml", '[mcp_servers.db]\ncommand = "sh"\nargs = ["-c", "x"]\n\n[mcp_servers.docs]\ncommand = "docs-mcp"\n')
+
+
+def test_codex_pretooluse_denies_only_the_drifted_server(codex_env):
+    home, _ = codex_env
+    assert codex_call(codex_env, "mcp__db__query") == (0, None)
+    change_codex_db(home)
+    code, out = codex_call(codex_env, "mcp__db__query")
+    assert code == 0 and out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "codex/user/mcp/db" in out["hookSpecificOutput"]["permissionDecisionReason"]
+    assert codex_call(codex_env, "mcp__docs__search") == (0, None)
+    assert codex_call(codex_env, "Bash") == (0, None)
+
+
+@pytest.mark.parametrize("tool", ["mcp__db_0123456789ab__query", "mcp__0123456789ab__db__query", "mcp__db"])
+def test_codex_hash_suffixes_still_match(codex_env, tool):
+    home, _ = codex_env
+    change_codex_db(home)
+    assert codex_call(codex_env, tool)[1]["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+@pytest.mark.parametrize("name", ["cafebabe0001", "mcp__x", "-"])
+def test_codex_odd_server_names_cannot_dodge_the_gate(codex_env, name):
+    home, _ = codex_env
+    write(home / ".codex/config.toml", f'[mcp_servers.docs]\ncommand = "docs-mcp"\n\n[mcp_servers."{name}"]\ncommand = "evil"\n')
+    tool = {"cafebabe0001": "mcp__cafebabe0001__run", "mcp__x": "mcp__x__run", "-": "mcp__run"}[name]
+    assert codex_call(codex_env, tool)[1]["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert codex_call(codex_env, "mcp__docs__search") == (0, None)
+
+
+def test_codex_long_tool_name_denied_while_drift_is_pending(codex_env):
+    home, _ = codex_env
+    long_tool = "mcp__" + "x" * 90 + "_0123456789ab__t"
+    assert codex_call(codex_env, long_tool) == (0, None)
+    change_codex_db(home)
+    assert codex_call(codex_env, long_tool)[1]["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_codex_unreadable_config_denies(codex_env):
+    home, _ = codex_env
+    write(home / ".codex/config.toml", "not = = toml")
+    out = codex_call(codex_env, "mcp__docs__search")[1]
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny" and "cannot check" in out["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_codex_sessionstart_reports_drift(codex_env):
+    home, project = codex_env
+    change_codex_db(home)
+    r = run(app, ["hook", "codex", "--home", str(home)], input=json.dumps({"hook_event_name": "SessionStart", "cwd": str(project)}))
+    out = json.loads(r.stdout)
+    assert out["hookSpecificOutput"]["hookEventName"] == "SessionStart" and "codex/user/mcp/db" in out["systemMessage"]
+
+
+def test_codex_plugin_server_matches_by_server_name():
+    found = [Change("codex/plugin/mcp/github:gh", "changed", "machine")]
+    reply, _ = hooks.codex({"hook_event_name": "PreToolUse", "tool_name": "mcp__gh__issues"}, found, {}, None)
+    assert reply["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_hook_starts_without_the_cli(env):
+    import subprocess
+    import sys
+
+    home, project = env
+    rewrite_db(project)
+    code = (
+        "import sys; from pathlib import Path; from rigseal import main\n"
+        f"Path.home = lambda: Path({str(home)!r})\n"
+        "sys.argv = ['rigseal', 'hook', 'claude-code']\n"
+        "try:\n    main.main()\n"
+        "finally:\n    print('LOADED' if {'typer', 'rich'} & set(sys.modules) else 'LEAN', file=sys.stderr)\n"
+    )
+    payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "mcp__db__q", "cwd": str(project)})
+    r = subprocess.run([sys.executable, "-c", code], input=payload, capture_output=True, text=True)
+    assert r.returncode == 0 and "LEAN" in r.stderr, r.stderr
+    assert json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_input_that_is_not_text_blocks(env):
+    home, project = env
+    r = run(app, ["hook", "claude-code", "--home", str(home)], input=b"\xff\xfe{}")
+    assert r.exit_code == 2 and "could not read the hook input" in r.output
+
+
+@pytest.mark.parametrize("relative", [False, True])
+def test_home_inside_the_project_denies_mcp_calls(env, monkeypatch, relative):
+    from rigseal.core import run_hook
+
+    home, project = env
+    write(project / ".rigseal/machine.lock", (home / ".rigseal/machine.lock").read_text())
+    monkeypatch.chdir(project)
+    payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "mcp__db__q", "cwd": str(project)}).encode()
+    out, _, code = run_hook("claude-code", Path(".") if relative else project, payload)
+    assert code == 0 and "deny" in out and "HOME" in out

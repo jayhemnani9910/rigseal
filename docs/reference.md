@@ -7,6 +7,7 @@ Everything the README leaves out.
 ```sh
 rigseal status              # summary: items, drift, findings, hooks (--all lists every item)
 rigseal setup               # hooks + locks, in one step
+rigseal setup --remove      # take the hooks out (locks are kept)
 rigseal init                # only the locks: ~/.rigseal/machine.lock, and rigseal.lock in the repo
 rigseal diff                # what changed since you approved
 rigseal approve [KEY...]    # show changes and ask, then accept them (all, or just these keys)
@@ -22,9 +23,9 @@ Commands look at the repo around the folder you are in (the nearest `.git` or `r
 
 `rigseal watch` checks file stats every 0.5 s and prints drift as soon as it appears, and again when it is approved or reverted. A rewritten `.mcp.json` shows up in under a second.
 
-`rigseal hook claude-code` and `rigseal hook cursor` run as agent hooks. A drifted MCP server (added, changed or removed since approve) gets its tool calls denied, and so does every MCP call if that agent's own config or a lock can't be read. A lock that fails its signature approves nothing. Other drift is reported. Until `rigseal setup` or `init` has run, hooks only say that rigseal is not set up; they never block.
+`rigseal hook claude-code`, `rigseal hook cursor` and `rigseal hook codex` run as agent hooks. A drifted MCP server (added, changed or removed since approve) gets its tool calls denied, and so does every MCP call if that agent's own config or a lock can't be read. A lock that fails its signature approves nothing. Other drift is reported. Until `rigseal setup` or `init` has run, hooks only say that rigseal is not set up; they never block.
 
-The check before an MCP call reads config files only, so it takes a fraction of a second however large your skills and plugins are. Session start runs the full check. Hook input that can't be read is answered with exit code 2, which blocks.
+The check before an MCP call reads config files only, so it takes a fraction of a second however large your skills and plugins are. Session start runs the full check. Hook input that can't be read is answered with exit code 2, which blocks. A machine lock folder that is relative or inside the project (through `RIGSEAL_DIR` or `HOME`) denies every MCP call before any lock is read: a repo can set env for hooks, and must not pick the lock it is checked against. `setup` refuses such a folder.
 
 `rigseal setup` adds these for you. To add them by hand instead, for Claude Code, in `~/.claude/settings.json`:
 
@@ -41,6 +42,19 @@ The check before an MCP call reads config files only, so it takes a fraction of 
 - `SessionStart`: shows you the drift and tells the agent to treat changed items as untrusted. It can't block.
 - `PreToolUse`: denies calls to a drifted MCP server. `.mcp.json` and `~/.claude.json` have no config-change event, so this is the gate. `onFailure: "block"` makes Claude Code deny the call when the hook crashes, times out or can't start. It needs Claude Code 2.1.295 or later; older versions let the call through. `rigseal setup` adds it to hooks installed before.
 - `ConfigChange`: keeps a drifted settings or skill file out of the running session. Claude Code shows no message when it blocks; run `rigseal diff`.
+
+Codex, in `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`):
+
+```json
+{
+  "hooks": {
+    "SessionStart": [{ "matcher": "startup|resume", "hooks": [{ "type": "command", "command": "rigseal hook codex", "timeout": 30 }] }],
+    "PreToolUse": [{ "matcher": "mcp__.*", "hooks": [{ "type": "command", "command": "rigseal hook codex", "timeout": 30, "onFailure": "block" }] }]
+  }
+}
+```
+
+Codex skips a new or changed hook until you trust it: start Codex and run `/hooks`. Codex sends no server name, so rigseal reads it from the tool name. While a Codex server has drifted, a call goes through only if its tool name clearly belongs to a server rigseal knows and that is unchanged; Codex's own built-in servers are denied in that time too. `onFailure: "block"` makes Codex deny the call when the hook crashes or times out.
 
 Cursor, in `~/.cursor/hooks.json`:
 
@@ -62,7 +76,7 @@ Adding these by hand changes your settings, so approve once afterwards.
 |---|---|---|
 | R1 | high | an MCP server added, removed or changed without approval |
 | R2 | high | MCP server runs inline shell or interpreter code (`bash -c`, `python -c`), pipes a download into a shell, or lives in a temp folder |
-| R3 | high | project settings that approve themselves: `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `Bash(*)`, `bypassPermissions`, hooks, `apiKeyHelper`, `*_BASE_URL`/proxy env; Codex `approval_policy = never`, `danger-full-access`, `model_providers`, hooks; Cursor hooks |
+| R3 | high | project settings that approve themselves: `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `Bash(*)`, `bypassPermissions`, hooks, `apiKeyHelper`, `*_BASE_URL`/proxy env, env that steers hooks (`RIGSEAL_*`, `PATH`, `PYTHONPATH`, `LD_PRELOAD`, `NODE_OPTIONS`, `HOME`, ...); Codex `approval_policy = never`, `danger-full-access`, `model_providers`, hooks; Cursor hooks |
 | R7 | high | "install this prerequisite first" next to a direct download (archive, binary, release asset, paste site, shortener, raw IP) |
 | R8 | high | an encoded blob (base64, hex) plus something that decodes it |
 | R9 | medium | a password-protected archive with the password in the text |
@@ -104,7 +118,7 @@ In a project, symlinks that leave the repo are recorded but not followed (R12). 
 | Agent | Where |
 |---|---|
 | Claude Code | `~/.claude/settings.json`, `.claude/settings{,.local}.json`, `~/.claude.json` (user + per-project MCP), `.mcp.json`, `skills/*/`, `commands/**/*.md`, `agents/**/*.md`, `rules/**/*.md`, `~/.claude/plugins/installed_plugins.json` + install folders, synced plugins and skills (`plugins/synced/`, `skills/synced/`), MCP servers that plugins ship (`.mcp.json` at the plugin root, then `plugin.json` `mcpServers` as a path, a map or a list), `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` |
-| Codex | `~/.codex/config.toml` (or `$CODEX_HOME`) and `.codex/config.toml`: settings, `mcp_servers`, hooks; `skills/*/` incl. `.system/`; `plugins/cache/<market>/<plugin>/` and each plugin's `.mcp.json`; `rules/*.rules`; `AGENTS.md` |
+| Codex | `~/.codex/config.toml` (or `$CODEX_HOME`) and `.codex/config.toml`: settings, `mcp_servers`, hooks; `hooks.json` in both; `skills/*/` incl. `.system/`; `plugins/cache/<market>/<plugin>/` and each plugin's `.mcp.json`; `rules/*.rules`; `AGENTS.md` |
 | Cursor | `~/.cursor/` and `.cursor/`: `mcp.json`, `hooks.json`, `skills/*/`, `rules/**/*.mdc`; `.cursorrules` |
 | VS Code / Copilot | VS Code user `mcp.json` + `prompts/` (Linux and macOS paths), `.vscode/mcp.json`, `.github/copilot-instructions.md`, `.github/{instructions,prompts}/`, `.github/skills/`; `~/.copilot/mcp-config.json`, `skills/`, `installed-plugins/` |
 | Shared | `~/.agents/skills/*/`, `.agents/skills/*/` |
@@ -117,7 +131,7 @@ Skill folders are hashed file by file, dotfiles included. Symlinked skills are l
 - Scripts that settings point to: hook commands, status line, `apiKeyHelper`.
 - Claude Code: `CLAUDE.md` in parent folders and subfolders and the files it imports with `@`, output styles, `.mcp.json` in parent folders, MCP servers declared inside agent files, packaged server bundles (`.mcpb`), managed (enterprise) settings, and the home folder when it is the project.
 - Cursor: `agents/`, `commands/`, plugins, hook scripts, rules in subfolders.
-- Codex: `hooks.json`, `AGENTS.override.md`, `prompts/`, `agents/`, `AGENTS.md` in subfolders.
+- Codex: `AGENTS.override.md`, `prompts/`, `agents/`, `AGENTS.md` in subfolders.
 - VS Code / Copilot: MCP servers in `settings.json`, profiles, Insiders, VSCodium and remote setups, `~/.copilot` instructions and agents.
 
 ## Develop

@@ -386,3 +386,15 @@ def test_a_damaged_analysis_cache_is_dropped_entry_by_entry(tmp_path):
     assert set(Cache(path).entries) == {"a:.md"}
     path.write_text(json.dumps({"version": analysis_version(), "entries": ["x"]}))
     assert Cache(path).entries == {}
+
+
+@pytest.mark.parametrize("folder", ["skills", "commands", "agents", "rules"])
+def test_project_folder_linked_out_of_the_repo_is_flagged(tmp_path, folder):
+    home, project, outside = tmp_path / "home", tmp_path / "proj", tmp_path / "outside"
+    write(outside / "x/SKILL.md", "# x")
+    write(outside / "x.md", "# x")
+    (project / ".claude").mkdir(parents=True)
+    os.symlink(outside, project / ".claude" / folder)
+    items = [i for i in claude_code.collect(home, project) if i.scope == "project"]
+    assert len(items) == 1 and items[0].details["outside_project"] is True
+    assert ("R12", "high") in {(f.rule, f.severity) for f in scan(items)}
