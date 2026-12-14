@@ -234,6 +234,7 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
         if gate and (planted := planted_lock_dir(home, where)):
             raise CollectError(planted)  # don't read a lock the repo may have written: it can be huge or hostile
         ctx = load_ctx(home, project_root(where, home) if where.is_dir() else home, errors, files=not gate)
+        no_lock = ctx.machine is None  # the lock this check read, not one written since
         found, note = drift(ctx)
         if gate:  # no file was hashed, so only what the configs say about MCP servers means anything
             found = [c for c in found if c.key.split("/", 3)[2:3] == ["mcp"]]
@@ -244,9 +245,12 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
         broken = errors.get(agent)
     except Exception as e:  # noqa: BLE001  never crash the agent, and never let a failed check open the MCP gate
         found, note, paths, broken = [], f"rigseal could not check the agent setup: {e}", {}, str(e) or type(e).__name__
+        no_lock = False  # broken already denies
     try:
-        if not lk.machine_lock_path(home.expanduser().resolve()).exists():
-            broken = None  # not set up yet: hooks never block
+        if no_lock:
+            # The hook is installed, so the lock was deleted or setup never finished. Deleting a file must not open the gate.
+            where_lock = lk.machine_lock_path(home.expanduser().resolve())
+            broken = f"there is no machine lock at {where_lock}. Run `rigseal setup`, or `rigseal setup --remove` to turn rigseal off" if gate else None
         if planted:
             broken = planted
         if agent == "claude-code":

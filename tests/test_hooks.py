@@ -95,13 +95,17 @@ def test_cursor_mcp_gate(env):
     assert "unapproved" in out["additional_context"]
 
 
-def test_not_set_up_never_blocks(tmp_path):
+def test_no_machine_lock_denies_mcp_calls(tmp_path):
+    """A hook only runs once someone installed it, so a missing machine lock was deleted, or setup never finished.
+    Deleting one file must not open the gate. Session start still just says so."""
     home, project = tmp_path / "home", tmp_path / "proj"
     write(project / ".mcp.json", json.dumps({"mcpServers": {"db": {"command": "db-mcp"}}}))
     env = (home, project)
-    assert hook(env, "claude-code", {"hook_event_name": "PreToolUse", "tool_name": "mcp__db__q"}) == (0, None)
+    out = hook(env, "claude-code", {"hook_event_name": "PreToolUse", "tool_name": "mcp__db__q"})[1]
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny" and "rigseal setup" in out["hookSpecificOutput"]["permissionDecisionReason"]
+    assert hook(env, "claude-code", {"hook_event_name": "PreToolUse", "tool_name": "Bash"}) == (0, None)
     assert "not set up" in hook(env, "claude-code", {"hook_event_name": "SessionStart"})[1]["systemMessage"]
-    assert hook(env, "cursor", {"hook_event_name": "beforeMCPExecution", "mcp_server_name": "db"})[1]["permission"] == "allow"
+    assert hook(env, "cursor", {"hook_event_name": "beforeMCPExecution", "mcp_server_name": "db"})[1]["permission"] == "deny"
 
 
 def test_input_that_cannot_be_read_blocks(env):
