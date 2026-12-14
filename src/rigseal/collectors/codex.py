@@ -1,4 +1,4 @@
-"""Collect what OpenAI Codex loads: config.toml (MCP servers, hooks, plugins), skills, plugins, rules, AGENTS.md."""
+"""Collect what OpenAI Codex loads: config.toml (MCP servers, hooks, plugins), hooks.json, skills, plugins, rules, AGENTS.md."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 
 from rigseal.collectors import common
 from rigseal.model import Item
-from rigseal.readers import read_toml
+from rigseal.readers import read_json, read_toml
 
 AGENT = "codex"
 
@@ -32,6 +32,7 @@ def collect(home: Path, project: Path | None) -> list[Item]:
     items: list[Item] = []
 
     config = _config(codex_home / "config.toml", "user", items)
+    items += _hooks(codex_home / "hooks.json", "user")
     items += skill_dirs(codex_home / "skills", "user", skip=(".system",))
     items += skill_dirs(codex_home / "skills" / ".system", "system")
     enabled = (config or {}).get("plugins")
@@ -41,6 +42,7 @@ def collect(home: Path, project: Path | None) -> list[Item]:
 
     if project is not None:
         _config(project / ".codex" / "config.toml", "project", items)
+        items += _hooks(project / ".codex" / "hooks.json", "project", within=project)
         items += skill_dirs(project / ".codex" / "skills", "project", within=project)
     return items
 
@@ -52,6 +54,15 @@ def _config(path: Path, scope: str, items: list[Item]) -> dict | None:
     items.append(common.settings_item(AGENT, path, data, scope, RISKY_CONFIG_KEYS))
     items += common.mcp_items(AGENT, data.get("mcp_servers"), scope, path)
     return data
+
+
+def _hooks(path: Path, scope: str, within: Path | None = None) -> list[Item]:
+    if (path.exists() or path.is_symlink()) and common.escapes(path, within):  # a link here or in a parent
+        return [common.link_item(AGENT, path, scope, "settings", path.name)]
+    data = read_json(path)
+    if data is None:
+        return []
+    return [common.settings_item(AGENT, path, data, scope, ("hooks",))]
 
 
 def _plugins(cache: Path, enabled: dict) -> list[Item]:

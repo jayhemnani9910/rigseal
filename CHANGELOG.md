@@ -20,6 +20,20 @@ Second audit. Security fixes first.
 - `setup` checks the signing key before it changes any file, and a key written into git config (1Password) no longer breaks it. The signer list is written only after signing worked, and `approve` warns when a new signature won't verify.
 - No crash on: plugin records without a path (rigseal used to hash the current folder), odd shapes in `~/.claude.json`, a JSON file with a byte order mark, a folder that can't be listed, a damaged analysis cache.
 - Bad hook input now exits 2 (it was ignored).
+- `status` and `setup` check that rigseal's Claude Code hook sits under a matcher that fires for MCP calls. One moved under `Bash` showed as on; `setup` now adds a working one.
+- `diff` and `check` before setup point to `rigseal setup`.
+- R3 flags project settings whose `env` steers hooks and rigseal itself: `RIGSEAL_DIR`, `PATH`, `PYTHONPATH`, `LD_PRELOAD`, `NODE_OPTIONS`, `HOME` and similar. A repo could use them to point the hook at an empty lock folder.
+- The MCP gate denies every call when `RIGSEAL_DIR` or `HOME` puts the machine lock folder at a relative path or inside the project, where the repo could plant its own lock. It checks this before reading any lock, and `setup` refuses such a folder.
+- R2 and R16 read a whole command line written into `command` (`"bash -c ..."`, `"npx -y pkg"`). Before, these were missed.
+- The GitHub Action fails (exit 2) when it can't fetch the base commit, instead of quietly checking against the pull request's own signer list.
+- `setup` lists high findings before it asks, since locking approves them. It used to mention them after.
+- `rigseal setup --remove` takes rigseal's hooks out and leaves every other hook alone. Uninstalling without it left hooks that deny every MCP call.
+- Codex MCP gate: `rigseal hook codex` denies calls to a changed Codex MCP server, and `setup` adds it to `~/.codex/hooks.json`. It is installed with `onFailure: "block"`. While a Codex server has drifted, only calls that clearly belong to an unchanged server go through. Codex runs it only after you trust it in `/hooks`. Built from Codex's documented hook format; not yet tried against a live Codex.
+- Codex `hooks.json` (user and project) is tracked.
+- A hook starts in about 30 ms instead of 80: it no longer loads the full command line tool.
+- A project's `skills`, `commands`, `agents` or `rules` folder that links out of the repo shows as one item with R12 (high). It used to show nothing.
+- R16 no longer prints a package given as a URL, which can hold a token.
+- With no machine lock, the hooks deny MCP calls instead of letting them through. Deleting `~/.rigseal/machine.lock` used to turn the gate off.
 
 ## 0.1.0 (2026-11-09)
 
