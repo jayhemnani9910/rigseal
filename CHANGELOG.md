@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-14)
 
 Second audit. Security fixes first.
 
@@ -34,6 +34,8 @@ Second audit. Security fixes first.
 - A project's `skills`, `commands`, `agents` or `rules` folder that links out of the repo shows as one item with R12 (high). It used to show nothing.
 - R16 no longer prints a package given as a URL, which can hold a token.
 - With no machine lock, the hooks deny MCP calls instead of letting them through. Deleting `~/.rigseal/machine.lock` used to turn the gate off.
+- `rigseal --version` prints the version (#9, thanks @nodearray).
+- VS Code's user folder is found on Windows too (#10, thanks @grenver).
 
 ## 0.1.0 (2026-11-09)
 

@@ -1,6 +1,6 @@
 [project]
 name = "rigseal"
-version = "0.1.0"
+version = "0.2.0"
 description = "A lockfile for your AI agent setup: skills, plugins, hooks and MCP servers."
 readme = "README.md"
 license = "Apache-2.0"

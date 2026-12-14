@@ -2,7 +2,7 @@
 
 A lockfile for your AI agent setup.
 
-Your agents load skills, plugins, hooks and MCP servers. Any of them can change without you knowing. rigseal pins them all and blocks a changed MCP server until you approve it. Runs 100% local.
+Your agents load skills, plugins, hooks and MCP servers. Any of them can change without you knowing. rigseal pins them all and blocks calls to a changed MCP server until you approve it. Runs 100% local.
 
 ![An MCP server is rewritten, rigseal flags it, and the agent's tool call is denied](docs/demo.gif)
 
@@ -90,7 +90,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: jayhemnani9910/rigseal@v0.1.0
+      - uses: jayhemnani9910/rigseal@v0.2.0
 ```
 
 ## Good to know
