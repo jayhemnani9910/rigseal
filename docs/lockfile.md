@@ -56,7 +56,7 @@ A missing `rigseal.lock` counts as empty, so in a fresh clone every project-leve
 | `removed` | in the lock, gone from the inventory |
 | `changed` | `sha256` differs, or a fact in `details` that the hash doesn't cover; the change lists files added, removed and changed, and detail keys changed |
 | `outdated` | the item is as approved, but the `details` or `files` in the lock are not what rigseal reads from it now. An older rigseal wrote the entry, or someone edited it to look harmless. `check` fails and `diff` shows it; the hooks and `watch` ignore it |
-| `unaccepted` | the item matches `rigseal.lock`, but nobody accepted that entry on this machine. `approve` accepts it and leaves the repo lock as it is. Not shown when the lock is signed by a key in `~/.rigseal/allowed_signers`, or with `check --repo` |
+| `unaccepted` | the item matches `rigseal.lock`, but nobody accepted that entry on this machine. `approve` accepts it and leaves the repo lock as it is. Not shown with `check --repo`, or, in a repo you approved before, when the lock is signed by a key in `~/.rigseal/allowed_signers` |
 
 `rigseal approve` accepts drift. Approving an unchanged item keeps its original `approvedBy`/`approvedAt`.
 

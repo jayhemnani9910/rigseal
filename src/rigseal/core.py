@@ -123,11 +123,13 @@ def changes(ctx: Ctx, repo_only: bool) -> list[lk.Change]:
 
 def _with_unaccepted(ctx: Ctx, found: list[lk.Change]) -> list[lk.Change]:
     """A repo lock arrives with a clone or a pull, so what it approves counts here only once a person accepted it on
-    this machine, or when someone in the machine's own signer list signed it."""
+    this machine. Later changes also count when someone in the machine's own signer list signed them. The first time in
+    a repo always asks: a signature doesn't say which repo it was made for, so a signed lock can be copied into another."""
     changed = {c.key for c in found if c.status != "outdated"}
     in_lock = {k: e for k, e in ctx.current.repo.items() if k not in changed}
-    new = lk.unaccepted(ctx.machine.accepted.get(ctx.repo_key, {}), in_lock) if ctx.machine else []
-    if not new or _signed_by_trusted(ctx):
+    accepted = ctx.machine.accepted.get(ctx.repo_key, {}) if ctx.machine else {}
+    new = lk.unaccepted(accepted, in_lock) if ctx.machine else []
+    if not new or (accepted and _signed_by_trusted(ctx)):
         return found
     keys = {c.key for c in new}
     return [c for c in found if c.key not in keys] + new

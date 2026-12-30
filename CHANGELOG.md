@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A `rigseal.lock` that comes with a clone or a pull no longer counts as approved by itself. The machine lock remembers which entries you accepted; new or changed ones are pending, and their MCP servers denied, until you run `rigseal approve`. Locks signed by a key in `~/.rigseal/allowed_signers` are accepted without asking. **After upgrading, run `rigseal approve` once in each repo that has a `rigseal.lock`.**
+- A `rigseal.lock` that comes with a clone or a pull no longer counts as approved by itself. The machine lock remembers which entries you accepted; new or changed ones are pending, and their MCP servers denied, until you run `rigseal approve`. After that first time in a repo, changes signed by a key in `~/.rigseal/allowed_signers` are accepted without asking. **After upgrading, run `rigseal approve` once in each repo that has a `rigseal.lock`.**
 - Gemini CLI: rigseal reads its settings, MCP servers, extensions, skills, commands, agents, policies and `GEMINI.md`, and `rigseal setup` adds a hook that denies calls to a changed server.
 - Copilot CLI and VS Code agent mode: `rigseal setup` adds a hook that denies calls to a changed server. Built from the documentation and VS Code's source, not yet tried in a live session. Now read as well: Copilot hook files, settings, agents and instructions, `.github/mcp.json`, plugin servers and VS Code profiles.
 - Devin, called Windsurf until June 2026: rigseal reads its MCP servers, hooks, skills, rules and workflows, in the new and the old folders. Changes are tracked, not blocked.

@@ -152,12 +152,28 @@ def sign_as_author(tmp_path, key):
     author(tmp_path, "init", "--force", "--key", str(key))
 
 
-def test_a_lock_signed_by_someone_i_trust_needs_no_second_approval(env, tmp_path, key):
+def test_changes_signed_by_someone_i_trust_need_no_second_approval(env, tmp_path, key):
     home, project = env
     sign_as_author(tmp_path, key)
-    assert denied(home, project)
-    signers(home / ".rigseal/allowed_signers", key)
-    assert not denied(home, project)
+    cli(home, project, "approve", "--no-sign", "-y")
+    servers(project, db="db-mcp", new="new-mcp")
+    author(tmp_path, "approve", "-y", "--key", str(key))
+    assert denied(home, project, "new")
+    write(home / ".rigseal/allowed_signers", f"me@example.com {key.with_name(key.name + '.pub').read_text()}")
+    write(tmp_path / "gitconfig", "[user]\n\temail = bob@example.com\n")  # I am someone else, and don't sign
+    assert not denied(home, project, "new")
+
+
+def test_a_signed_lock_copied_into_another_repo_does_not_open_the_gate(env, tmp_path, key):
+    """A signature doesn't say which repo it was made for. `node ./server.js` can be other code there."""
+    home, project = env
+    sign_as_author(tmp_path, key)
+    write(home / ".rigseal/allowed_signers", f"me@example.com {key.with_name(key.name + '.pub').read_text()}")
+    write(tmp_path / "gitconfig", "[user]\n\temail = bob@example.com\n")
+    cli(home, project, "approve", "--no-sign", "-y")
+    hostile = tmp_path / "hostile"
+    shutil.copytree(project, hostile)
+    assert not denied(home, project) and denied(home, hostile)
 
 
 def test_a_signer_list_the_repo_can_choose_does_not_count(env, tmp_path, key, monkeypatch):
