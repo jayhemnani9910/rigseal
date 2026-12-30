@@ -421,7 +421,12 @@ def _own_signer(ctx: Ctx, key: Path | None, no_sign: bool) -> str | None:
     try:
         return f'{who} namespaces="{signing.NAMESPACE}" {signing.public_key(sign_key)}\n'
     except SignError as e:
-        raise _fail(str(e)) from e
+        raise _fail(_without_key(ctx, e)) from e
+
+
+def _without_key(ctx: Ctx, e: SignError) -> str:
+    signed = any(lock and lock.signed_by for lock in (ctx.repo, ctx.machine))
+    return f"{e}. To go on without signing, pass --no-sign{' --allow-unsigned' if signed else ''}."
 
 
 def _to_sign(ctx: Ctx, everything: bool) -> list[lk.Lock]:
@@ -479,7 +484,7 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
     if sign_key is None and signed and not allow_unsigned:
         raise _fail(
             f"{signed[0].path} is signed; approving without a key would drop the signature. "
-            "Pass --key, or --allow-unsigned if that is what you want."
+            "Pass --key, or --no-sign --allow-unsigned if that is what you want."
         )
     try:
         machine = next((lock for lock in todo if lock.path.name != lk.REPO_LOCK_NAME), ctx.machine)
@@ -492,7 +497,9 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
                 signers.write_text(signer, encoding="utf-8")
                 out.print(f"trusting your signing key in {safe(signers)}")
                 signer = None
-    except (SignError, CollectError) as e:
+    except SignError as e:
+        raise _fail(_without_key(ctx, e)) from e
+    except CollectError as e:
         raise _fail(str(e)) from e
     if todo and sign_key is None and not no_sign and signing.inline_key(ctx.project):
         out.print("Git signs with a key kept in its config, not a file. To sign with it, save the public key to a file and pass `--key <file>.pub`: ssh-agent does the rest.")
@@ -536,13 +543,15 @@ def init(
     ctx = _load_to_write(home, project)
     _require_person()
     existing = [str(lock.path) for lock in (ctx.repo, ctx.machine) if lock]
+    if ctx.repo and not ctx.machine and not force:  # a clone: that lock belongs to its reviewers
+        raise _fail(f"{ctx.repo.path} already exists, and rigseal is not set up on this machine. Run `rigseal setup`: it leaves that lock as it is.")
     if existing and not force:
         raise _fail(f"lock already exists: {', '.join(existing)}. Use `rigseal approve`, or --force.")
     old_repo, old_machine = ctx.repo, ctx.machine
     if (old_repo and old_repo.signed_by) or (old_machine and old_machine.signed_by):
         sign_key = None if no_sign else signing.signing_key(key, ctx.project)
         if sign_key is None and not allow_unsigned:
-            raise _fail("the existing lock is signed; --force without a key would drop the signature. Pass --key or --allow-unsigned.")
+            raise _fail("the existing lock is signed; --force without a key would drop the signature. Pass --key, or --no-sign --allow-unsigned.")
     ctx.repo = ctx.machine = None
     _run_approve(ctx, None, key, no_sign, allow_unsigned=True)
 

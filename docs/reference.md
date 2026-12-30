@@ -21,7 +21,7 @@ Commands look at the repo around the folder you are in (the nearest `.git` or `r
 
 ## Watch and hooks
 
-`rigseal watch` checks file stats every 0.5 s and prints drift as soon as it appears, and again when it is approved or reverted. A rewritten `.mcp.json` shows up in under a second.
+`rigseal watch` checks file stats every 0.5 s and prints drift as soon as it appears, and again when it is approved or reverted. Config in a place that had none shows up at the next full check, every 30 s (`--rescan`). A rewritten `.mcp.json` shows up in under a second.
 
 `setup` writes the settings files it adds hooks to again as plain JSON with two spaces of indent; `setup --remove` takes the hooks out but doesn't bring the old layout back. Values, unknown keys and their order stay.
 
@@ -99,7 +99,7 @@ It denies with exit code 2, which both understand. Copilot names a tool `<server
 
 **Moving or renaming a repo's folder** asks for its approval again: approvals are remembered per folder.
 
-**Two accounts of one agent** (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`): rigseal checks the one your shell points at, and `setup` and `setup --remove` only touch that one, so run them once per account. Give each account its own machine lock by setting `RIGSEAL_DIR` next to it, or approving one account makes the other's servers show as changed.
+**Two accounts of one agent** (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`): rigseal checks the one your shell points at, and `setup` and `setup --remove` only touch that one, so run them once per account. Give each account its own machine lock by setting `RIGSEAL_DIR` next to it, or approving one account makes the other's servers show as changed. The agent has to see these variables too, so set them where it starts, not only in one shell. A `~/.claude` shared between your laptop and a container needs `rigseal` at the same path in both.
 
 `rigseal status` says so when a setting of yours turns an agent's hooks off (`disableAllHooks` in Claude Code and Copilot, `features.hooks` in Codex, `hooksConfig` in Gemini CLI). A repo that does it is flagged by R3.
 

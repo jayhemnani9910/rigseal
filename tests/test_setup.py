@@ -469,3 +469,30 @@ def test_settings_that_cannot_be_written_as_text_do_not_stop_the_others(env):
     r = cli(env, "setup", "--no-sign")
     assert r.exit_code == 2 and "no hooks for gemini-cli" in r.output, r.output
     assert odd.read_bytes() == before and (home / ".rigseal/machine.lock").exists()
+
+
+@pytest.mark.skipif(shutil.which("ssh-keygen") is None, reason="needs ssh-keygen")
+def test_a_missing_signing_key_says_which_options_go_on_without_it(env, tmp_path):
+    home, _ = env
+    key = tmp_path / "k"
+    write(tmp_path / "gitconfig", f"[user]\n\temail = dev@example.com\n\tsigningkey = {key}\n[gpg]\n\tformat = ssh\n")
+    r = cli(env, "setup")
+    assert r.exit_code == 2 and "pass --no-sign" in " ".join(r.output.split())
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    assert cli(env, "setup").exit_code == 0
+    key.unlink(), key.with_name("k.pub").unlink()
+    write(home / ".claude/skills/new/SKILL.md", "x")
+    way_out = "--no-sign --allow-unsigned"
+    for args in ((), ("--no-sign",), ("--allow-unsigned",)):
+        r = cli(env, "approve", "-y", *args)
+        assert r.exit_code == 2 and way_out in " ".join(r.output.split()), (args, r.output)
+    assert cli(env, "approve", "-y", *way_out.split()).exit_code == 0
+
+
+def test_init_in_a_clone_with_a_lock_points_to_setup(env):
+    home, project = env
+    write(project / ".mcp.json", '{"mcpServers": {"a": {"command": "a"}}}')
+    cli(env, "init", "--no-sign")
+    (home / ".rigseal/machine.lock").unlink()
+    r = cli(env, "init", "--no-sign")
+    assert r.exit_code == 2 and "rigseal setup" in r.output and "--force" not in r.output
