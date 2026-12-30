@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from rigseal.collectors.gemini import gemini_dir
+from rigseal.collectors.vscode import copilot_dir, vscode_user_dir
 from rigseal.model import CollectError
 from rigseal.readers import read_json, read_toml
 
@@ -20,6 +21,7 @@ CLAUDE_COMMAND = "rigseal hook claude-code"
 CURSOR_COMMAND = "rigseal hook cursor"
 CODEX_COMMAND = "rigseal hook codex"
 GEMINI_COMMAND = "rigseal hook gemini-cli"
+COPILOT_COMMAND = "rigseal hook copilot"
 
 
 def _claude(matcher: str, command: str = CLAUDE_COMMAND, **more: object) -> dict:
@@ -84,6 +86,12 @@ def _targets(home: Path) -> list[Target]:
         wanted = {"SessionStart": {"hooks": [run]}, "BeforeTool": {"matcher": "mcp_", "hooks": [run]}}
         probes = {"SessionStart": ("startup", "resume"), "BeforeTool": GEMINI_MCP_CALLS}
         found.append(Target("gemini-cli", gemini / "settings.json", GEMINI_COMMAND, wanted, {}, probes))
+    if (copilot := copilot_dir(home)).is_dir() or vscode_user_dir(home).is_dir():
+        # A file of its own: every hooks/*.json is read, by the Copilot CLI and by VS Code. The matcher keeps Copilot from
+        # running it before built-in tools, where a missing rigseal would deny them all. VS Code's older agent ignores it.
+        run = {"type": "command", "command": COPILOT_COMMAND, "timeoutSec": 30}
+        wanted = {"SessionStart": dict(run), "PreToolUse": {**run, "matcher": ".*[-/].*"}}
+        found.append(Target("copilot", copilot / "hooks" / "rigseal.json", COPILOT_COMMAND, wanted, {"version": 1}))
     if (home / ".cursor").is_dir():
         wanted = {"sessionStart": {"command": CURSOR_COMMAND}, "beforeMCPExecution": {"command": CURSOR_COMMAND, "failClosed": True}}
         found.append(Target("cursor", home / ".cursor" / "hooks.json", CURSOR_COMMAND, wanted, {"version": 1}))
@@ -112,7 +120,7 @@ def _checked(target: Target, doc: dict) -> dict:
     return doc
 
 
-UP_TO_USER = ("command", "timeout")  # a full path to rigseal or a longer timeout is the user's choice
+UP_TO_USER = ("command", "timeout", "timeoutSec")  # a full path to rigseal or a longer timeout is the user's choice
 
 
 EXACT_MATCHER = re.compile(r"^[A-Za-z0-9_\- ,|]*$")
@@ -213,6 +221,9 @@ def turned_off(target: Target) -> str | None:
     if target.agent == "codex":
         features = (read_toml(target.path.with_name("config.toml")) or {}).get("features")
         return "features.hooks" if isinstance(features, dict) and features.get("hooks") is False else None
+    if target.agent == "copilot":
+        settings = read_json(target.path.parents[1] / "settings.json") or {}
+        return "disableAllHooks" if settings.get("disableAllHooks") is True else None
     return hooks_off(target.agent, read_json(target.path) or {}, target.command)
 
 
@@ -266,7 +277,9 @@ def remove(target: Target) -> bool:
             hooks[event] = kept
         else:
             del hooks[event]
-    if changed:
+    if changed and not hooks and target.agent == "copilot":  # rigseal's own file
+        target.path.unlink()
+    elif changed:
         _write(target.path, doc)
     return changed
 
@@ -275,6 +288,7 @@ def _write(path: Path, doc: dict) -> None:
     path = path.resolve()  # a symlink into a dotfiles repo stays a symlink
     tmp = path.with_name(path.name + ".rigseal-tmp")
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
         tmp.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         if path.exists():
             shutil.copymode(path, tmp)

@@ -227,7 +227,7 @@ def signature_problems(ctx: Ctx, repo_only: bool, require: bool, allowed: Path |
     return problems
 
 
-AGENTS = ("claude-code", "cursor", "codex", "gemini-cli")
+AGENTS = ("claude-code", "cursor", "codex", "gemini-cli", "copilot")
 GATE_EVENTS = ("PreToolUse", "beforeMCPExecution", "BeforeTool")  # run before every MCP call: these read config files only
 
 
@@ -287,6 +287,8 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
         return None, "rigseal: could not read the hook input, so nothing was checked.", 2
     if not isinstance(payload, dict):
         payload = {}
+    if agent == "copilot" and payload.get("hook_event_name") == "PreToolUse" and not hooks.copilot_mcp_tool(payload):
+        return None, None, 0  # VS Code runs the hook before every tool, not only MCP calls
     errors: dict[str, str] = {}
     gate = payload.get("hook_event_name") in GATE_EVENTS
     planted = None
@@ -307,7 +309,7 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
             found = [c for c in found if c.key.split("/", 3)[2:3] == ["mcp"]]
         if errors:
             note = " ".join(filter(None, [note, f"rigseal could not read the config of: {', '.join(sorted(errors))}."]))
-        broken = errors.get(agent)
+        broken = next((errors[a] for a in hooks.LOADS.get(agent, (agent,)) if a in errors), None)
     except Exception as e:  # noqa: BLE001  never crash the agent, and never let a failed check open the MCP gate
         found, note, paths, broken = [], f"rigseal could not check the agent setup: {e}", {}, str(e) or type(e).__name__
         no_lock = False  # broken already denies
@@ -320,6 +322,9 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
             reply, code = hooks.claude_code(payload, found, paths, note, broken)
         elif agent == "codex":
             reply, code = hooks.codex(payload, found, paths, note, broken)
+        elif agent == "copilot":
+            reply, denied, code = hooks.copilot(payload, found, note, broken)
+            return (json.dumps(reply) if reply is not None else None), denied, code
         elif agent == "gemini-cli":
             reply, code = hooks.gemini(payload, found, note, broken)
         else:
