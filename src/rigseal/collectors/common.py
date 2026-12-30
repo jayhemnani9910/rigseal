@@ -275,10 +275,11 @@ def package_skills(project: Path, folder: str, collect: Callable[[Path], list[It
 
 
 def servers_in(path: Path) -> dict:
-    """The servers in a .mcp.json-style file: under `mcpServers`, or the whole file when that wrapper is left out."""
+    """The servers in a .mcp.json-style file: under `mcpServers`, or, when that wrapper is left out, each entry that is one.
+    Visual Studio's own .mcp.json has them under `servers`: not for the agents here."""
     doc = read_json(path) or {}
     wrapped = doc.get("mcpServers")
-    return wrapped if isinstance(wrapped, dict) else {n: c for n, c in doc.items() if isinstance(c, dict)}
+    return wrapped if isinstance(wrapped, dict) else {n: c for n, c in doc.items() if isinstance(c, dict) and ("command" in c or "url" in c)}
 
 
 MANIFEST = ".claude-plugin/plugin.json"
