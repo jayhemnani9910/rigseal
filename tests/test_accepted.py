@@ -126,7 +126,8 @@ def test_my_edit_does_not_hide_what_a_teammate_changed(env, tmp_path, seen):
         assert "new file: go.sh" in r.output and "changed: SKILL.md" in r.output and "+ host evil.example" in r.output
         assert "db-mcp -> their-mcp" in r.output and "MINE" in r.output
     else:
-        assert set(pending(home, project).values()) == {"unaccepted"}
+        assert set(pending(home, project).values()) == {"changed"} and "their-mcp" in r.output and "changed: SKILL.md" in r.output
+        assert r.output.count("the repo's lock has isn't approved on this machine either") == 2
     assert denied(home, project)
     assert cli(home, project, "approve", "--no-sign", "-y").exit_code == 0 and cli(home, project, "check").exit_code == 0
     write(skill / "SKILL.md", "# pdf, again")  # now it is only mine
