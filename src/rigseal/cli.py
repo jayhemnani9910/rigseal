@@ -111,6 +111,14 @@ def load(home: Path, project: Path | None) -> Ctx:
     return ctx
 
 
+def _load_to_write(home: Path, project: Path | None) -> Ctx:
+    """Without the repo's signer list its lock can't be trusted, and writing it anew would lose what is in it."""
+    ctx = load(home, project)
+    if ctx.no_signers:
+        raise _fail(ctx.no_signers)
+    return ctx
+
+
 def _say_unreadable(errors: dict[str, str]) -> None:
     for why in dict.fromkeys(errors.values()):
         agents = ", ".join(a for a, w in errors.items() if w == why)
@@ -486,7 +494,7 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
         listed = (ctx.project / ".rigseal/allowed_signers").is_file()
         raise _fail(
             f"{lk.REPO_LOCK_NAME} is signed, and writing it without a key would drop the signature. It still needs: {', '.join(unsigned)}. "
-            "Ask someone who signs to approve and commit, or pass --key" + ("." if listed else ", or --allow-unsigned if you want it unsigned.")
+            "Until then calls to a new or changed server stay denied. Ask someone who signs to approve and commit, or pass --key" + ("." if listed else ", or --allow-unsigned if you want it unsigned.")
         )
 
 
@@ -516,7 +524,7 @@ def init(
     home: HomeOpt = Path.home(),
 ) -> None:
     """Write the machine lock, and the repo lock if this project has agent config."""
-    ctx = load(home, project)
+    ctx = _load_to_write(home, project)
     _require_person()
     existing = [str(lock.path) for lock in (ctx.repo, ctx.machine) if lock]
     if existing and not force:
@@ -548,7 +556,7 @@ def setup(
         raise _fail(f"{bad}. Point RIGSEAL_DIR at an absolute folder outside the project.")
     if shutil.which("rigseal") is None:  # the hooks call `rigseal` by name; without it the MCP gate would silently not run
         raise _fail("`rigseal` is not on your PATH, so the hooks could not run. Install it with `uv tool install`, see the README.")
-    ctx = load(home, project)
+    ctx = _load_to_write(home, project)
     try:
         todo = [(t, events) for t in hook_config.targets(ctx.home) if (events := hook_config.missing(t))]
     except CollectError as e:
@@ -675,7 +683,7 @@ def approve(
 ) -> None:
     """Accept the current state into the locks. Shows what you are approving and asks first."""
     _require_person()
-    ctx = load(home, project)
+    ctx = _load_to_write(home, project)
     problems = distrust(ctx)
     pending = changes(ctx, repo_only=False)
     wanted = {_full_key(k, pending) for k in keys} if keys else None

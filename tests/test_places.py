@@ -216,7 +216,7 @@ def test_an_ignored_skill_in_lower_case_is_kept(env):
     write(repo / ".gitignore", ".claude/skills/mine/\n")
     write(repo / ".claude/skills/mine/skill.md", "x")
     cli(home, repo, "init", "--no-sign")
-    assert "claude-code/project/skill/mine" in (repo / "rigseal.lock").read_text()
+    assert "claude-code/local/skill/mine" in (home / ".rigseal/machine.lock").read_text()
 
 
 # --- Claude Code's local settings: the main checkout's count everywhere, a folder's own on top ---

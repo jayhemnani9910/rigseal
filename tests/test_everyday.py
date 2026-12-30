@@ -317,6 +317,7 @@ def test_hook_input_that_is_not_an_object_blocks(env):
     [
         ("uvx", ["-p", "3.12", "good==1.0"], ["-p", "3.12", "evil==6.6"], "package: good==1.0 -> evil==6.6"),
         ("uvx", ["--python", "3.12", "good==1.0"], ["--python", "3.13", "good==1.0"], "same package"),
+        ("npx", ["srv@1.0.0", "-p", "8080"], ["srv@6.6.6", "-p", "8080"], "package: srv@1.0.0 -> srv@6.6.6"),
         ("npx", ["-y", "-p", "a@1.0.0", "-p", "b@1.0.0", "run"], ["-y", "-p", "a@1.0.0", "-p", "b@6.6.6", "run"], "same command"),
     ],
 )

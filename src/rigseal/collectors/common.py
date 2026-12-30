@@ -133,9 +133,11 @@ def _package(command: str, args: object) -> str | None:
     if runner not in RUNNERS or not isinstance(args, list):
         return None
     rest, python = [str(a) for a in args], ("-p", "--python") if runner == "uvx" else ()
-    while rest and rest[0] in ("-y", "--yes", "-q", "--quiet", "-p", "--package", "--from", *python):
+    flags, listed = ("-p", "--package"), False
+    while rest and rest[0] in ("-y", "--yes", "-q", "--quiet", "--from", *flags, *python):
+        listed = rest[0] in flags and rest[0] not in python  # then more can follow; after a bare name, flags are the server's own
         del rest[: 2 if rest[0] in python else 1]
-    return rest[0] if rest and PACKAGE.fullmatch(rest[0]) and rest[1:2] not in (["-p"], ["--package"]) else None
+    return rest[0] if rest and PACKAGE.fullmatch(rest[0]) and not (listed and rest[1:2] and rest[1] in flags) else None
 
 
 def mcp_item(agent: str, name: str, cfg: object, scope: str, where: Path) -> Item:
@@ -170,12 +172,17 @@ def mcp_items(agent: str, servers: object, scope: str, where: Path) -> list[Item
     return [mcp_item(agent, n, c, scope, where) for n, c in sorted(servers.items())]
 
 
+# In the repo of a plugin somebody works on, but no part of it: what rigseal writes after hashing it, and Claude Code's worktrees.
+OWN_FILES = ("rigseal.lock", "rigseal.lock.sig", ".claude/worktrees")
+
+
 def tree_item(agent: str, d: Path, scope: str, kind: str, name: str, details: dict | None = None,
               skip: tuple[str, ...] = (), shared: bool = False) -> Item:  # fmt: skip
     """A folder as one item. `skip` names bookkeeping at its top. Of a `shared` one, which others get through git, files
     git ignores don't count, unless there are no others: then they are the skill or plugin."""
     own = frozenset(os.path.join(os.path.realpath(d), *s.split("/")) for s in skip)
-    tree = hash_tree(d, own | ignored(d) if shared else own)
+    left = ignored(d) if shared else frozenset()
+    tree = hash_tree(d, own | left if own else left)
     if shared and _empty(tree):
         tree = hash_tree(d, own)
     details = dict(details or {})
@@ -186,7 +193,8 @@ def tree_item(agent: str, d: Path, scope: str, kind: str, name: str, details: di
 
 
 def _empty(tree: Tree) -> bool:
-    return all(f.path.endswith(".git/*") for f in tree.files)
+    """Nothing but what git itself uses."""
+    return all(f.path.endswith(".git/*") or f.path == ".gitignore" for f in tree.files)
 
 
 def skill_item(agent: str, d: Path, scope: str, kind: str = "skill", within: Path | None = None) -> Item:
@@ -201,9 +209,12 @@ def skill_item(agent: str, d: Path, scope: str, kind: str = "skill", within: Pat
     return item
 
 
-def _deleted(d: Path) -> bool:
+def _deleted(d: Path, project: Path) -> bool:
     """A project's skill that is gone, though its folder stayed: git keeps no empty folders, and leaves what it ignores."""
-    return _empty(hash_tree(d, ignored(d))) and not any(p.name.lower() == "skill.md" for p in children(d))
+    names = {p.name.lower() for p in children(d)}
+    if "skill.md" in names or (d.is_symlink() and not names):  # git keeps a link to an empty folder
+        return False
+    return is_ignored(d, project) or _empty(hash_tree(d, ignored(d)))
 
 
 def _follow_links(item: Item, within: Path | None, shared: bool) -> None:
@@ -243,7 +254,7 @@ def skill_dirs(agent: str, root: Path, scope: str, skip: tuple[str, ...] = (), k
     return [
         skill_item(agent, d, scope, kind, within)
         for d in children(root)
-        if d.name not in skip and (escapes(d, within) or (d.is_dir() and not (within and hashing() and _deleted(d))))
+        if d.name not in skip and (escapes(d, within) or (d.is_dir() and not (within and hashing() and _deleted(d, within))))
     ]
 
 

@@ -16,7 +16,7 @@ from rigseal import lock as lk
 from rigseal.cache import Cache, cache_path
 from rigseal.capabilities import enrich
 from rigseal.collectors import AGENTS_OF, COLLECTORS
-from rigseal.collectors.gitignore import is_sparse, tracked
+from rigseal.collectors.gitignore import is_ignored, is_sparse, tracked
 from rigseal.collectors.scripts import script_items
 from rigseal.model import CollectError, Item, one_scan
 from rigseal.signing import SignError
@@ -39,12 +39,22 @@ def inventory(home: Path, project: Path | None, errors: dict[str, str] | None = 
                     raise
                 errors.update(dict.fromkeys(AGENTS_OF[collect], str(e) or type(e).__name__))
         if files:
+            for item in items:
+                if item.scope == "project" and item.kind != "mcp" and project and _is_yours(item, project):
+                    item.scope = "local"
             items += script_items(items, home, project)
     if files:
         cache = Cache(cache_path(home))
         enrich(items, cache)
         cache.save()
     return items
+
+
+def _is_yours(item: Item, project: Path) -> bool:
+    """What git ignores is not the team's: a clone and CI don't have it, so it goes in the machine lock. MCP servers
+    stay where their config is, since the gate has to find them without asking git."""
+    path = Path(item.path)
+    return is_ignored(path / "SKILL.md" if item.kind == "skill" and (path / "SKILL.md").is_file() else path, project)
 
 
 def project_root(start: Path, home: Path) -> Path:
@@ -94,6 +104,8 @@ class Ctx:
     unreadable: dict[str, str] = field(default_factory=dict)  # agent -> why its config could not be read
     left_out: set[str] = field(default_factory=set)  # repo lock entries missing in a sparse checkout: gone or only not on this disk, so they stay as they are
 
+    no_signers: str = ""  # why the repo's own signer list can't be used: nothing its lock says counts then
+
     @property
     def project_key(self) -> str:
         return str(self.project) if self.project else ""
@@ -110,10 +122,16 @@ def load_ctx(home: Path, project: Path | None, errors: dict[str, str] | None = N
     machine = lk.read_lock(lk.machine_lock_path(home))
     ctx = Ctx(home, proj, items, lk.split(items, home, proj or home), repo, machine, errors or {})
     if proj and repo:
-        missing = {k for k in repo.items.keys() - ctx.current.repo.keys() if files or "/mcp/" in k}  # the gate reads no others
-        if missing and is_sparse(proj):
-            ctx.left_out = missing
+        gone = {k: str(e.get("path", "")) for k, e in repo.items.items() if k not in ctx.current.repo and (files or k.split("/")[2:3] == ["mcp"])}  # the gate reads no others
+        absent = {k for k, path in gone.items() if not (proj / path).exists()}  # from a file that is here, it was really removed
+        if absent and is_sparse(proj):
+            ctx.left_out = absent
+        if files and not (proj / SIGNERS).exists() and tracked(proj, SIGNERS):
+            ctx.no_signers = f"{SIGNERS} is in the repo but not on this disk, so who signed can't be checked. In a sparse checkout: `git sparse-checkout add .rigseal`. To give it up: `git rm {SIGNERS}`"
     return ctx
+
+
+SIGNERS = ".rigseal/allowed_signers"  # the repo's own list
 
 
 def reread_machine(ctx: Ctx) -> None:
@@ -121,7 +139,7 @@ def reread_machine(ctx: Ctx) -> None:
     A repo lock other than the one the person was shown stops here, and so does a machine lock that is no longer trusted."""
     repo = lk.read_lock(lk.repo_lock_path(ctx.project), repo=True) if ctx.project else None
     machine = lk.read_lock(lk.machine_lock_path(ctx.home))
-    now = Ctx(ctx.home, ctx.project, ctx.items, ctx.current, repo, machine)
+    now = Ctx(ctx.home, ctx.project, ctx.items, ctx.current, repo, machine, no_signers=ctx.no_signers)
     distrust(now)
     trusted = ctx.machine and (ctx.machine.items or ctx.machine.projects or ctx.machine.accepted)
     for path, changed in ((lk.repo_lock_path(ctx.project) if ctx.project else None, now.repo != ctx.repo), (lk.machine_lock_path(ctx.home), trusted and now.machine != machine)):
@@ -201,7 +219,9 @@ def lock_problems(ctx: Ctx, lock: lk.Lock, require: bool, allowed: Path | None =
     with the lock, so a list from outside the repo has to pass too."""
     machine_list = lk.rigseal_dir(ctx.home) / "allowed_signers"
     project = ctx.project if ctx.project and lock.path == lk.repo_lock_path(ctx.project) else None
-    own = project / ".rigseal" / "allowed_signers" if project else machine_list
+    if project and ctx.no_signers:
+        return [ctx.no_signers]
+    own = project / SIGNERS if project else machine_list
     named = allowed or (Path(v).expanduser() if (v := os.environ.get("RIGSEAL_ALLOWED_SIGNERS")) else None)
     outside = (named or (machine_list if require and machine_list.is_file() else None)) if project else None
     signers = own if project and not require else signing.allowed_signers_for(own, ctx.project)
@@ -209,6 +229,8 @@ def lock_problems(ctx: Ctx, lock: lk.Lock, require: bool, allowed: Path | None =
     sig = lock.sig_path
     if sig.is_symlink() or (sig.exists() and (not sig.is_file() or sig.stat().st_size > MAX_SIG_BYTES)):
         return [f"{sig} is not a signature file"]
+    if sig.exists() and b"<<<<<<< " in sig.read_bytes():
+        return [f"{sig} has merge conflicts. Finish merging the config files, run `rigseal approve`, and commit the lock and its .sig"]
     if not sig.exists():
         if lock.signed_by:
             return [f"{lock.path} says it is signed by {lock.signed_by} but {lock.sig_path.name} is missing"]
@@ -236,9 +258,6 @@ def signature_problems(ctx: Ctx, repo_only: bool, require: bool, allowed: Path |
     problems = []
     if ctx.repo and ctx.project:
         problems += lock_problems(ctx, ctx.repo, require, allowed)
-        signers = ".rigseal/allowed_signers"
-        if not (ctx.project / signers).exists() and tracked(ctx.project, signers):
-            problems.append(f"{signers} is in the repo but not on this disk, so who signed can't be checked. In a sparse checkout: `git sparse-checkout add .rigseal`")
     if ctx.machine and not repo_only:
         problems += lock_problems(ctx, ctx.machine, require)
     return problems

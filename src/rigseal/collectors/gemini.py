@@ -100,11 +100,11 @@ def _extensions(root: Path) -> list[Item]:
         return []
     items = []
     for d in (p for p in common.children(root) if p.is_dir()):
-        details: dict = {}
+        details, linked = {}, False
         note = read_json(d / ".gemini-extension-install.json") or {}
         source = note.get("source")
         if note.get("type") == "link" and isinstance(source, str) and Path(source).is_absolute():
-            details["link"] = source
+            details["link"], linked = source, True
             if not Path(source).is_dir():
                 continue  # Gemini CLI can't load it either
             d = Path(source)
@@ -113,7 +113,7 @@ def _extensions(root: Path) -> list[Item]:
             continue
         name = str(manifest.get("name") or d.name)
         details["version"] = manifest.get("version")
-        items.append(common.tree_item(AGENT, d, "plugin", "plugin", name, details))
+        items.append(common.tree_item(AGENT, d, "plugin", "plugin", name, details, common.OWN_FILES if linked else (), shared=linked))
         servers = manifest.get("mcpServers")
         servers = {f"{name}:{n}": c for n, c in servers.items()} if isinstance(servers, dict) else {}
         items += common.mcp_items(AGENT, servers, "plugin", d / "gemini-extension.json")

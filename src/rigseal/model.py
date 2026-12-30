@@ -164,9 +164,10 @@ def _hash_tree(root: Path, ignore: frozenset[str]) -> Tree:
             dirnames[:] = [d for d in dirnames if os.path.join(at, d) not in ignore]
             filenames = [f for f in filenames if os.path.join(at, f) not in ignore]
         dirnames.sort()
-        if ".git" in dirnames and not (base / ".git").is_symlink():
+        names = dirnames if ".git" in dirnames else filenames  # a file in a submodule or worktree
+        if ".git" in names and not (base / ".git").is_symlink():
             # Noted, not hashed: no agent loads it, and a skill that is a git checkout would change with every fetch.
-            dirnames.remove(".git")
+            names.remove(".git")
             files.append(FileHash((base / ".git/*").relative_to(root).as_posix(), hash_bytes(b"not hashed")))
         # os.walk does not descend into symlinked dirs, so record them here.
         for name in sorted(dirnames + filenames):
