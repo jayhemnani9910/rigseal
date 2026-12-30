@@ -33,7 +33,7 @@ RISKY_SETTINGS_KEYS = (
 )
 
 # How Claude Code looks and thinks, changed all day from its menus. `outputStyle` and `language` are not here: they reach the prompt.
-COSMETIC_KEYS = ("$schema", "theme", "model", "effortLevel", "alwaysThinkingEnabled", "verbose", "editorMode", "spinnerTipsEnabled", "prefersReducedMotion",
+COSMETIC_KEYS = ("$schema", "theme", "model", "advisorModel", "effortLevel", "alwaysThinkingEnabled", "verbose", "editorMode", "spinnerTipsEnabled", "prefersReducedMotion",
                  "modelSettings", "fastMode", "tui", "voice", "voiceEnabled", "autoScrollEnabled", "axScreenReader", "emojiCompletionEnabled", "maxProseWidth",
                  "promptSuggestionEnabled", "showTurnDuration", "syntaxHighlightingDisabled", "terminalProgressBarEnabled", "terminalTitleFromRename",
                  "timeFormat", "timeZone", "viewMode", "wheelScrollAccelerationEnabled")  # fmt: skip
@@ -76,7 +76,7 @@ def collect(home: Path, project: Path | None) -> list[Item]:
         items += _settings(pc / "settings.json", "project")
         items += _local_settings(project)
         mcp_json = project / ".mcp.json"
-        items += mcp_items((read_json(mcp_json) or {}).get("mcpServers"), "project", mcp_json)
+        items += mcp_items(common.servers_in(mcp_json), "project", mcp_json)
         items += skill_dirs(pc / "skills", "project", within=project)
         items += _skill_plugins(pc / "skills", "project", within=project)
         items += common.package_skills(project, ".claude", partial(skill_dirs, scope="project", within=project))

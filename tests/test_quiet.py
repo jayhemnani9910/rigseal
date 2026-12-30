@@ -106,7 +106,7 @@ def test_what_claude_code_only_shows_differently(env):
     settings = env[0] / ".claude/settings.json"
     write(settings, {"env": {"A": "1"}})
     cli(env, "init", "--no-sign")
-    write(settings, {"env": {"A": "1"}, "showTurnDuration": False, "timeFormat": "24-hour", "terminalProgressBarEnabled": False, "viewMode": "focus"})
+    write(settings, {"env": {"A": "1"}, "advisorModel": "opus", "showTurnDuration": False, "timeFormat": "24-hour", "terminalProgressBarEnabled": False, "viewMode": "focus"})
     assert cli(env, "check").exit_code == 0
     write(settings, {"env": {"A": "1"}, "spellcheck": {"command": "x"}})  # runs a program
     assert cli(env, "check").exit_code == 1
@@ -116,3 +116,13 @@ def test_claude_codes_trash_is_no_skill(env):
     cli(env, "init", "--no-sign")
     write(env[0] / ".claude/skills/.trash/2026-12-30/notes/SKILL.md", "x")
     assert cli(env, "check").exit_code == 0
+
+
+def test_picking_a_model_in_devin(env):
+    config = env[0] / ".config/devin/config.json"
+    write(config, {"agent": {"model": "a"}, "permission_mode": "normal"})
+    cli(env, "init", "--no-sign")
+    write(config, {"agent": {"model": "b", "pinned_models": ["a"]}, "permission_mode": "normal", "theme_mode": "dark", "keymap": {}})
+    assert cli(env, "check").exit_code == 0
+    write(config, {"agent": {"model": "b"}, "permission_mode": "dangerous"})
+    assert cli(env, "check").exit_code == 1

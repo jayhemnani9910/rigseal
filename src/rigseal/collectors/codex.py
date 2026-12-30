@@ -129,4 +129,4 @@ def _plugin_servers(folder: Path, plugin: str) -> list[Item]:
     schema = (read_json(folder / "plugin.json") or {}).get("$schema")
     if isinstance(schema, str) and schema.startswith("https://agent-plugins.org/schemas/"):
         return common.plugin_mcp(AGENT, folder, plugin, manifests=(), roots=("mcp.json",))
-    return common.plugin_mcp(AGENT, folder, plugin, (".codex-plugin/plugin.json", common.MANIFEST))
+    return common.plugin_mcp(AGENT, folder, plugin, (".codex-plugin/plugin.json", common.MANIFEST, ".cursor-plugin/plugin.json"))

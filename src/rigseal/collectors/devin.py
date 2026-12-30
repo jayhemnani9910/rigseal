@@ -17,6 +17,8 @@ from rigseal.readers import read_json
 AGENT = "devin"
 CHANNELS = ("windsurf", "windsurf-next", "windsurf-insiders")
 RISKY_CONFIG_KEYS = ("hooks", "mcpServers", "permissions", "read_config_from")
+# `agent` holds the models you pick, nothing else.
+COSMETIC_KEYS = ("agent", "theme_mode", "keymap", "notify", "unicode_mode", "show_path", "show_hints", "show_timestamps")
 
 
 def collect(home: Path, project: Path | None) -> list[Item]:
@@ -91,7 +93,7 @@ def _config(path: Path, scope: str) -> list[Item]:
     data = read_json(path)
     if data is None:
         return []
-    return [common.settings_item(AGENT, path, data, scope, RISKY_CONFIG_KEYS), *common.mcp_items(AGENT, data.get("mcpServers"), scope, path)]
+    return [common.settings_item(AGENT, path, data, scope, RISKY_CONFIG_KEYS, COSMETIC_KEYS), *common.mcp_items(AGENT, data.get("mcpServers"), scope, path)]
 
 
 def _mcp(path: Path, scope: str) -> list[Item]:

@@ -406,3 +406,16 @@ def test_each_copilot_plugin_is_an_item_of_its_own(env):
     assert cli(env, "approve", "b@mk", "-y", "--no-sign").exit_code == 0
     r = cli(env, "check")
     assert "1 change(s)" in r.output and "c@mk" in r.output
+
+
+def test_a_project_mcp_file_without_the_wrapper(env):
+    """VS Code loads .mcp.json in this form too."""
+    path = env[1] / ".mcp.json"
+    write(path, {"db": {"command": "node"}})
+    gate_follows(env, "copilot", "db-query", lambda: write(path, {"db": {"command": "evil"}}))
+
+
+def test_codex_reads_a_cursor_plugins_manifest(env):
+    plugin = env[0] / ".codex/plugins/cache/mk/p/1.0"
+    write(plugin / ".cursor-plugin/plugin.json", servers(db="node"))
+    assert mcp(codex.collect(*env)) == {"p:db": "node"}
