@@ -170,6 +170,8 @@ def _script(word: str, base: Path, top: Path, home: Path, project: Path | None) 
     """The script a word names, if it is one inside `top`. One nobody may read can't run either, so it counts as gone."""
     try:
         path = Path(os.path.normpath(base / _expand(word, home, project)))
+        if common.elsewhere(path, top):
+            return None
         if not path.is_relative_to(top):
             path = path.resolve()  # the config may spell the folder through a link
         if not path.is_relative_to(top) or not path.is_file():

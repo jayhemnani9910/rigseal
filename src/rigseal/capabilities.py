@@ -130,7 +130,7 @@ def _read(path: Path) -> str | None:
         info = path.stat()
         if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BYTES:  # a link to /dev/zero reports size 0
             return None
-        return path.read_text(errors="replace")
+        return path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
 

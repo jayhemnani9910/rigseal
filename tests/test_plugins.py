@@ -426,3 +426,34 @@ def test_a_project_mcp_file_of_another_program(env, doc):
     """Visual Studio keeps its servers in the same file, under `servers`."""
     write(env[1] / ".mcp.json", doc)
     assert mcp(claude_code.collect(*env)) == {}
+
+
+def test_a_codex_plugin_locked_by_0_2_0(env):
+    """It had the version folder in every file name. Only what really changed since shows."""
+    cache = env[0] / ".codex/plugins/cache/mk/p"
+    write(cache / "1.0/skills/s/SKILL.md", "x")
+    write(cache / "1.0/README.md", "x")
+    write(cache / ".receipt.json", "{}")
+    cli(env, "init", "--no-sign")
+    lock = env[0] / ".rigseal/machine.lock"
+    doc = json.loads(lock.read_text())
+    entry = doc["items"]["codex/plugin/plugin/p@mk"]
+    entry["files"] = {".receipt.json": "0" * 64, **{f"1.0/{name}": sha for name, sha in entry["files"].items()}}
+    entry["sha256"] = "1" * 64
+    entry["details"].pop("version", None)
+    lock.write_text(json.dumps(doc))
+    assert cli(env, "check").exit_code == 0
+    write(cache / "1.0/skills/s/SKILL.md", "y")
+    out = cli(env, "diff", "--files").output
+    assert "changed: skills/s/SKILL.md" in out and "README" not in out and "gone" not in out
+
+
+def test_the_version_counts_for_a_codex_plugin_too_big_to_read_whole(env, monkeypatch):
+    monkeypatch.setattr("rigseal.model.MAX_TREE_FILES", 2)
+    cache = env[0] / ".codex/plugins/cache/mk/p"
+    for name in "abcd":
+        write(cache / "1.0" / name, name)
+    cli(env, "init", "--no-sign")
+    (cache / "1.0").rename(cache / "1.1")
+    write(cache / "1.1/d", "changed")
+    assert cli(env, "check").exit_code == 1

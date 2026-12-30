@@ -56,7 +56,7 @@ class Cache:
         self.used: set[str] = set()
         self.dirty = False
         try:
-            doc = json.loads(path.read_text())
+            doc = json.loads(path.read_text(encoding="utf-8"))
             if doc.get("version") == self.version and isinstance(doc.get("entries"), dict):
                 self.entries = {k: v for k, v in doc["entries"].items() if _valid(v)}
         except (OSError, ValueError, AttributeError, RecursionError):
@@ -80,7 +80,7 @@ class Cache:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_name(self.path.name + ".tmp")
-            tmp.write_text(json.dumps({"version": self.version, "entries": {k: self.entries[k] for k in sorted(self.used)}}))
+            tmp.write_text(json.dumps({"version": self.version, "entries": {k: self.entries[k] for k in sorted(self.used)}}), encoding="utf-8")
             tmp.replace(self.path)
         except OSError:
             pass  # a cache that can't be written only costs speed

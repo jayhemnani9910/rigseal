@@ -175,7 +175,7 @@ def _hash_tree(root: Path, ignore: frozenset[str]) -> Tree:
             rel = p.relative_to(root).as_posix()
             try:
                 if p.is_symlink():
-                    files.append(FileHash(rel, hash_bytes(b"symlink:" + os.readlink(p).encode(errors="surrogateescape"))))
+                    files.append(FileHash(rel, hash_bytes(b"symlink:" + link_target(p).encode(errors="surrogateescape"))))
                     continue
                 size = p.stat().st_size if p.is_file() else None
             except OSError as e:
@@ -188,6 +188,15 @@ def _hash_tree(root: Path, ignore: frozenset[str]) -> Tree:
                 files.append(FileHash(rel, hash_file(p)))
     files.sort(key=lambda f: f.path)
     return Tree(tree_digest(files), files)
+
+
+def portable(path: str, sep: str = os.sep) -> str:
+    """With forward slashes, so a lock written on Windows holds elsewhere."""
+    return path.replace("\\", "/") if sep == "\\" else path
+
+
+def link_target(path: Path) -> str:
+    return portable(os.readlink(path))
 
 
 def tree_digest(files: list[FileHash]) -> str:

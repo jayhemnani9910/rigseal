@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from rigseal.collectors.gitignore import ignored, is_ignored, tracked
-from rigseal.model import CollectError, FileHash, Item, Tree, hash_bytes, hash_file, hash_json, hash_tree, hashing, tree_digest
+from rigseal.model import CollectError, FileHash, Item, Tree, hash_bytes, hash_file, hash_json, hash_tree, hashing, link_target, portable, tree_digest
 from rigseal.readers import read_json
 
 
@@ -21,20 +21,30 @@ def children(folder: Path) -> list[Path]:
         raise CollectError(f"cannot read {folder}: {e}") from e
 
 
+def elsewhere(path: Path, top: Path) -> bool:
+    r"""A file on another Windows machine (\\host\share), unless `top` lies there too. A repo could name one, and only
+    looking at it would sign the user in there."""
+    drive = os.path.splitdrive(path)[0]  # always empty on other systems
+    return drive.startswith(("\\\\", "//")) and drive != os.path.splitdrive(top)[0]
+
+
 def escapes(path: Path, within: Path | None) -> bool:
     """True if `path` resolves outside `within` (the project), through a link at any level. Such links are not
     followed: a cloned repo could point a skill at / or at ~/.ssh."""
     if within is None:
         return False
+    if elsewhere(path, within):
+        return True
     try:
         return not path.resolve().is_relative_to(within.resolve())
     except OSError:
         return True
 
 
-def link_item(agent: str, path: Path, scope: str, kind: str, name: str) -> Item:
+def link_item(agent: str, path: Path, scope: str, kind: str, name: str, target: str | None = None) -> Item:
     """A symlink leaving the project: hashed by its target string, never read."""
-    target = os.readlink(path) if path.is_symlink() else str(path.resolve())  # else a parent folder is the link
+    if target is None:
+        target = link_target(path) if path.is_symlink() else portable(str(path.resolve()))  # else a parent folder is the link
     digest = hash_bytes(b"symlink:" + target.encode(errors="surrogateescape"))
     return Item(agent, scope, kind, name, str(path), digest, [], {"link": target, "outside_project": True})
 
@@ -45,6 +55,8 @@ def single_file(agent: str, path: Path, scope: str, kind: str, name: str, detail
 
 
 def optional_file(agent: str, path: Path, scope: str, kind: str, within: Path | None = None, name: str | None = None) -> list[Item]:
+    if within and elsewhere(path, within):
+        return [link_item(agent, path, scope, kind, name or path.name, target=portable(str(path)))]
     if escapes(path, within):
         return [link_item(agent, path, scope, kind, name or path.name)]
     if not path.is_file():
@@ -202,7 +214,7 @@ def skill_item(agent: str, d: Path, scope: str, kind: str = "skill", within: Pat
         return link_item(agent, d, scope, kind, d.name)
     details: dict = {"has_skill_md": (d / "SKILL.md").is_file()}
     if d.is_symlink():
-        details["link"] = os.readlink(d)
+        details["link"] = link_target(d)
     shared = within is not None and not (details["has_skill_md"] and is_ignored(d / "SKILL.md", within))  # else it is your own, and all of it counts
     item = tree_item(agent, d, scope, kind, d.name, details, shared=shared)
     _follow_links(item, within, shared)
@@ -301,6 +313,8 @@ def plugin_mcp(agent: str, plugin_dir: Path, plugin: str, manifests: tuple[str, 
     for root in (plugin_dir / r for r in roots if ours(plugin_dir / r)):
         found.update({n: (root, c) for n, c in servers_in(root).items()})
     for shape in declared if isinstance(declared, list) else [declared]:
+        if isinstance(shape, str) and elsewhere(plugin_dir / shape, plugin_dir):
+            continue
         if isinstance(shape, dict):
             found.update({n: (where, c) for n, c in shape.items()})
         elif isinstance(shape, str) and shape.lower().endswith(".json"):
