@@ -14,11 +14,14 @@ class SignError(Exception):
     pass
 
 
+CHECK_SECONDS = 5  # each takes milliseconds, but a repo's signer list can hold a pattern that ssh-keygen never gets through
+
+
 def _git_config(key: str, cwd: Path | None = None) -> str | None:
     cwd = cwd if cwd and cwd.is_dir() else None
     try:
-        out = subprocess.run(["git", "config", "--get", key], cwd=cwd, capture_output=True, encoding="utf-8", errors="replace", check=False)
-    except FileNotFoundError:
+        out = subprocess.run(["git", "config", "--get", key], cwd=cwd, capture_output=True, encoding="utf-8", errors="replace", check=False, timeout=CHECK_SECONDS)
+    except (FileNotFoundError, subprocess.TimeoutExpired):
         return None
     return out.stdout.strip() or None
 
@@ -45,9 +48,6 @@ def signing_key(explicit: Path | None, cwd: Path | None = None) -> Path | None:
 def inline_key(cwd: Path | None = None) -> bool:
     """Git is set to sign with a key written into its config, not a file. 1Password sets it up this way."""
     return _git_config("gpg.format", cwd) == "ssh" and (_git_config("user.signingkey", cwd) or "").startswith(INLINE)
-
-
-CHECK_SECONDS = 5  # takes milliseconds, but a repo's signer list can hold a pattern that ssh-keygen never gets through
 
 
 def _ssh_keygen(args: list[str], **kwargs) -> subprocess.CompletedProcess:

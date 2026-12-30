@@ -474,6 +474,18 @@ def test_a_lock_written_anew_never_loses_what_cannot_be_read(env, command):
     assert [lock.read_text() for lock in locks] == before
 
 
+def test_init_force_never_loses_what_you_accepted_of_a_config_that_cannot_be_read(env):
+    home, repo = env
+    write(repo / ".cursor/mcp.json", {"mcpServers": {"db": {"command": "node"}}})
+    cli(env, "init", "--no-sign")
+    before = (home / ".rigseal/machine.lock").read_text()
+    (repo / "rigseal.lock").unlink()  # only the machine lock still knows the server
+    write(repo / ".cursor/mcp.json", "{")
+    r = cli(env, "init", "--force", "--no-sign")
+    assert r.exit_code == 2 and "cursor/project/mcp/db" in "".join(r.output.split())
+    assert (home / ".rigseal/machine.lock").read_text() == before
+
+
 def test_the_git_commands_in_messages_work_from_a_subfolder(sparse, monkeypatch):
     _, repo = sparse
     git(repo, "sparse-checkout", "disable")

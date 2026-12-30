@@ -222,14 +222,17 @@ def _notes(kind: str, d: dict) -> str:
     return "; ".join(parts)
 
 
-def _say_if_off(target: hook_config.Target) -> bool:
+def _off(target: hook_config.Target) -> str | None:
     try:
-        setting = hook_config.turned_off(target)
+        return hook_config.turned_off(target)
     except CollectError:  # that agent's settings can't be read: said already
-        return False
-    if setting:
-        out.print(f"[yellow]warning:[/yellow] {target.agent} runs no hooks: {setting} in your settings turns them off, so nothing is blocked there.")
-    return bool(setting)
+        return None
+
+
+def _say_what_is_off(home: Path) -> None:
+    for target in hook_config.targets(home):
+        if setting := _off(target):
+            out.print(f"[yellow]warning:[/yellow] {target.agent} does not run rigseal's hooks: {setting} in your settings turns them off, so rigseal blocks nothing there.")
 
 
 def _hook_state(target: hook_config.Target) -> str:
@@ -454,13 +457,17 @@ def _drops_other_projects(ctx: Ctx, lock: lk.Lock) -> bool:
     return bool(old and {*old.accepted, *old.projects} - {*lock.accepted, *lock.projects, ctx.repo_key, ctx.project_key})
 
 
+def _of_this_project(ctx: Ctx, lock: lk.Lock) -> set[str]:
+    return {*lock.items, *lock.projects.get(ctx.project_key, {}), *lock.accepted.get(ctx.repo_key, {})}
+
+
 def _refuse_to_lose(ctx: Ctx, todo: list[lk.Lock]) -> None:
     """A lock that isn't trusted, or that `init --force` replaces, is written from nothing. What it holds of a config that
     can't be read now, or that isn't on this disk, would be gone unseen."""
-    lost, mine = set(), ctx.project_key
+    lost = set()
     for lock in todo:
         if old := lk.read_lock(lock.path):
-            held = {*old.items, *old.projects.get(mine, {})} - {*lock.items, *lock.projects.get(mine, {})}
+            held = _of_this_project(ctx, old) - _of_this_project(ctx, lock)
             lost |= {k for k in held if k.split("/", 1)[0] in ctx.unreadable or (lock.path.name == lk.REPO_LOCK_NAME and k in ctx.left_out)}
     if lost:
         raise _fail(
@@ -580,8 +587,9 @@ def init(
     old_repo, old_machine = ctx.repo, ctx.machine
     if (old_repo and old_repo.signed_by) or (old_machine and old_machine.signed_by):
         sign_key = None if no_sign else signing.signing_key(key, ctx.project)
-        if sign_key is None and not allow_unsigned:
-            raise _fail("the existing lock is signed; --force without a key would drop the signature. Pass --key, or --no-sign --allow-unsigned.")
+        listed = old_repo and old_repo.signed_by and ctx.project and (ctx.project / SIGNERS).is_file()
+        if sign_key is None and (listed or not allow_unsigned):
+            raise _fail("the existing lock is signed; --force without a key would drop the signature. Pass --key" + ("." if listed else ", or --no-sign --allow-unsigned."))
     ctx.repo = ctx.machine = None
     _run_approve(ctx, None, key, no_sign, allow_unsigned=True)
 
@@ -624,8 +632,7 @@ def setup(
         if skipped:
             raise typer.Exit(2)
         out.print("already set up. `rigseal status` shows where things stand.")
-        for target in hook_config.targets(ctx.home):
-            _say_if_off(target)
+        _say_what_is_off(ctx.home)
         if key and not no_sign:
             out.print("To sign your locks with that key: `rigseal approve --key <key>`.")
         if waiting := len(drift(ctx)[0]):
@@ -668,11 +675,12 @@ def setup(
             todo = [(t, events) for t, events in todo if t is not target]
             failed = True
             continue
-        if _say_if_off(target):
+        if _off(target):  # said below
             continue
         out.print(f"[green]hooks on[/green] for {target.agent}")
         if target.agent == "codex":
             out.print("Codex skips a new hook until you trust it: start Codex and run /hooks.")
+    _say_what_is_off(ctx.home)
     if not fresh:
         _approve_own_hooks(ctx.home, project, {t.path for t, _ in todo}, pending, key, no_sign)
         if failed:
