@@ -55,19 +55,24 @@ runs:
         elif [ -f .rigseal/allowed_signers ]; then
           args+=(--allowed-signers .rigseal/allowed_signers)
         fi
+        # Names in the output come from the pull request: GitHub must not take them for its own ::commands::.
+        token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+        exec 2>&1  # one stream, or errors could arrive after the end mark
+        echo "::stop-commands::$token"
         set +e
         $RIGSEAL "${args[@]}" --sarif > "$RUNNER_TEMP/rigseal.sarif"
         code=$?
         $RIGSEAL "${args[@]}" > "$RUNNER_TEMP/rigseal.txt" 2>&1
         set -e
         cat "$RUNNER_TEMP/rigseal.txt"
+        printf '\n::%s::\n' "$token"
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
 
     - if: inputs.upload-sarif == 'true' && steps.check.outputs.exit-code != '2'
       uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
       with:
         sarif_file: ${{ runner.temp }}/rigseal.sarif
-        category: rigseal
+        category: ${{ inputs.working-directory == '.' && 'rigseal' || format('rigseal-{0}', inputs.working-directory) }}
 
     - if: inputs.comment == 'true' && github.event_name == 'pull_request'
       shell: bash
@@ -75,17 +80,24 @@ runs:
         GH_TOKEN: ${{ github.token }}
         PR: ${{ github.event.pull_request.number }}
         CODE: ${{ steps.check.outputs.exit-code }}
+        DIR: ${{ inputs.working-directory }}
       run: |
         body="$RUNNER_TEMP/rigseal-comment.md"
+        # A repo can have several locks, checked one by one: each has a comment of its own.
+        dir=${DIR#./}; dir=${dir%/}; dir=${dir//[^A-Za-z0-9._\/-]/_}
+        marker="<!-- rigseal -->" where=""
+        if [ -n "$dir" ] && [ "$dir" != "." ]; then
+          marker="<!-- rigseal: $dir -->" where=" (\`$dir\`)"
+        fi
         {
-          echo "<!-- rigseal -->"
+          echo "$marker"
           if [ "$CODE" = "0" ]; then
-            echo "### rigseal: no unapproved agent config changes"
+            echo "### rigseal: no unapproved agent config changes$where"
           else
             if [ "$CODE" = "1" ]; then
-              echo "### rigseal: agent config is not approved"
+              echo "### rigseal: agent config is not approved$where"
             else
-              echo "### rigseal: the check could not run"
+              echo "### rigseal: the check could not run$where"
             fi
             echo
             echo '```'
@@ -99,7 +111,7 @@ runs:
         } > "$body"
         post() {
           existing=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
-            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- rigseal -->")))][0].id // empty') || return 1
+            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("'"$marker"'")))][0].id // empty') || return 1
           if [ -n "$existing" ]; then
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$existing" -F "body=@$body" > /dev/null
           elif [ "$CODE" != "0" ]; then

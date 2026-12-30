@@ -34,7 +34,9 @@ RISKY_SETTINGS_KEYS = (
 
 # How Claude Code looks and thinks, changed all day from its menus. `outputStyle` and `language` are not here: they reach the prompt.
 COSMETIC_KEYS = ("$schema", "theme", "model", "effortLevel", "alwaysThinkingEnabled", "verbose", "editorMode", "spinnerTipsEnabled", "prefersReducedMotion",
-                 "modelSettings", "fastMode", "tui", "voice", "voiceEnabled")  # fmt: skip
+                 "modelSettings", "fastMode", "tui", "voice", "voiceEnabled", "autoScrollEnabled", "axScreenReader", "emojiCompletionEnabled", "maxProseWidth",
+                 "promptSuggestionEnabled", "showTurnDuration", "syntaxHighlightingDisabled", "terminalProgressBarEnabled", "terminalTitleFromRename",
+                 "timeFormat", "timeZone", "viewMode", "wheelScrollAccelerationEnabled")  # fmt: skip
 
 # Bookkeeping at the top of an installed plugin, one file per running session. Not part of the plugin.
 IN_USE = (".in_use",)
@@ -58,7 +60,7 @@ def collect(home: Path, project: Path | None) -> list[Item]:
     items += optional_file(user / "CLAUDE.md", "user", "instructions")
     older = user / ".config.json"  # still the one Claude Code uses when it is there
     items += _user_mcp(older if older.is_file() else (user if os.environ.get("CLAUDE_CONFIG_DIR") else home) / ".claude.json", project)
-    items += skill_dirs(user / "skills", "user", skip=("synced",))
+    items += skill_dirs(user / "skills", "user", skip=("synced", ".trash"))
     items += _skill_plugins(user / "skills", "plugin")
     items += _synced_skills(user / "skills" / "synced")
     items += files_matching(user / "commands", ".md", "command", "user")

@@ -98,3 +98,15 @@ def test_a_signature_problem_always_names_its_lock(env, tmp_path):
     ctx = core.load_ctx(home, project)
     problems = core.signature_problems(ctx, repo_only=False, require=True)
     assert len(problems) == 2 and "rigseal.lock" in problems[0] and "machine.lock" in problems[1], problems
+
+
+def test_paths_start_at_the_top_of_the_repo(env):
+    """GitHub reads them from there, also when the lock is in a package."""
+    home, project = env
+    (project.parent / ".git").mkdir()
+    cli(env, "init", "--no-sign")
+    write(project / ".mcp.json", json.dumps({"mcpServers": {"x": {"command": "x"}}}))
+    write(project / ".rigseal/allowed_signers", "")
+    found = sarif(cli(env, "check", "--repo", "--sarif", "--require-signature"))["results"]
+    uris = {x["ruleId"]: x["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] for x in found}
+    assert uris["DRIFT"] == f"{project.name}/.mcp.json" and uris["SIGNATURE"] == f"{project.name}/rigseal.lock"
