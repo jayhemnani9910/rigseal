@@ -46,6 +46,7 @@ A missing `rigseal.lock` counts as empty, so in a fresh clone every project-leve
 - **`path`** is informational and is not compared.
 - `projects` appears only in the machine lock. A repo lock holds project-scope entries and nothing else; one that holds more is refused.
 - `repoLocks` appears only in the machine lock: for each repo, item key -> the entry last accepted on this machine, so `diff` can show what a pull changed, and `digests` (hash plus outside facts) of the last 10, so switching branches doesn't ask again. The project's `local` items are in it too. A git worktree counts as the checkout it was made from.
+- An entry whose files a sparse checkout leaves off your disk stays as it is: it is not reported as removed, and `approve` keeps it.
 - A repo lock has to be a plain file, not a link, and at most 64 MB.
 
 ## Drift

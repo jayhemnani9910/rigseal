@@ -35,9 +35,9 @@ def collect(home: Path, project: Path | None) -> list[Item]:
     items: list[Item] = []
 
     config = _config(codex_home / "config.toml", "user", items)
-    mine = _named(config, codex_home, "user", items)
+    mine = _named(config, home, codex_home, "user", items)
     for profile in (p for p in common.children(codex_home) if p.name.endswith(".config.toml")) if codex_home.is_dir() else []:
-        mine |= _named(_config(profile, "user", items), codex_home, "user", items)  # `codex --profile <name>` puts <name>.config.toml on top
+        mine |= _named(_config(profile, "user", items), home, codex_home, "user", items)  # `codex --profile <name>` puts <name>.config.toml on top
     items += _hooks(codex_home / "hooks.json", "user")
     items += skill_dirs(codex_home / "skills", "user", skip=(".system",))
     items += skill_dirs(codex_home / "skills" / ".system", "system")
@@ -48,7 +48,7 @@ def collect(home: Path, project: Path | None) -> list[Item]:
 
     if project is not None:
         shared = _config(project / ".codex" / "config.toml", "project", items)
-        items += common.named_files(AGENT, project, _named(shared, project / ".codex", "project", items, project), mine)
+        items += common.named_files(AGENT, project, _named(shared, home, project / ".codex", "project", items, project), mine)
         items += _hooks(project / ".codex" / "hooks.json", "project", within=project)
         items += skill_dirs(project / ".codex" / "skills", "project", within=project)
         items += common.files_matching(AGENT, project / ".codex" / "rules", ".rules", "rule", "project", within=project)
@@ -69,11 +69,11 @@ def _config(path: Path, scope: str, items: list[Item]) -> dict | None:
     return data
 
 
-def _named(config: dict | None, folder: Path, scope: str, items: list[Item], within: Path | None = None) -> set[str]:
+def _named(config: dict | None, home: Path, folder: Path, scope: str, items: list[Item], within: Path | None = None) -> set[str]:
     """Add the file that replaces Codex's own instructions, and return the names it reads next to AGENTS.md."""
     base = (config or {}).get("model_instructions_file")
     if isinstance(base, str) and base:
-        path = folder / base
+        path = home / base[2:] if base.startswith("~/") else folder / base
         items += optional_file(path, scope, "instructions", within=within, name=base if within else path.name)
     return common.file_names((config or {}).get("project_doc_fallback_filenames"))
 

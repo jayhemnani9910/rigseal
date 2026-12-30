@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import urlparse
 
-from rigseal.collectors.gitignore import follow_links
+from rigseal.collectors.gitignore import follow_links, ignored_in
 from rigseal.model import CollectError, FileHash, Item, hash_bytes, hash_file, hash_json, hash_tree, hashing, tree_digest
 from rigseal.readers import read_json
 
@@ -61,7 +61,7 @@ def files_matching(agent: str, root: Path, suffix: str, kind: str, scope: str, w
     if not hashing():
         return []
     items = []
-    for f in sorted(_matching(root, suffix, within, set())):
+    for f in sorted(_matching(root, suffix, within)):
         name = f.relative_to(root).as_posix().removesuffix(suffix)
         if escapes(f, within):
             items.append(link_item(agent, f, scope, kind, name))
@@ -81,22 +81,34 @@ def named_files(agent: str, project: Path, shared: set[str], mine: set[str]) -> 
             for i in optional_file(agent, project / name, "project" if name in shared else "local", "instructions", within=project, name=name)]  # fmt: skip
 
 
-def _matching(folder: Path, suffix: str, within: Path | None, seen: set[str]) -> Iterator[Path]:
+def _matching(root: Path, suffix: str, within: Path | None) -> Iterator[Path]:
     """Files ending in suffix, in linked folders too, each real folder once. A linked folder outside `within` is
-    given as it is. One that can't be read is skipped: the agent can't read it either."""
-    seen.add(os.path.realpath(folder))
-    try:
-        found = sorted(folder.iterdir())
-    except OSError:
-        return
-    for p in found:
-        if p.is_dir():
-            if escapes(p, within):
+    given as it is; from one inside it, files git ignores are left out. A folder that can't be read is skipped: the
+    agent can't read it either."""
+    todo, seen, skip = [(root, os.path.realpath(root))], set(), set()
+    while todo:
+        folder, real = todo.pop()  # `real` is worked out along the way: resolving every path anew is slow in deep trees
+        if real in seen:
+            continue
+        seen.add(real)
+        if within and folder.is_symlink():
+            skip |= {real + p for p in ignored_in(Path(real))}
+        try:
+            found = sorted(folder.iterdir())
+        except OSError:
+            continue
+        for p in found:
+            at = os.path.join(real, p.name)
+            if at in skip:
+                continue
+            if p.is_dir():
+                linked = p.is_symlink()
+                if linked and escapes(p, within):
+                    yield p
+                else:
+                    todo.append((p, os.path.realpath(p) if linked else at))
+            elif p.name.endswith(suffix) and (p.is_file() or p.is_symlink()):
                 yield p
-            elif os.path.realpath(p) not in seen:
-                yield from _matching(p, suffix, within, seen)
-        elif p.name.endswith(suffix) and (p.is_file() or p.is_symlink()):
-            yield p
 
 
 def settings_item(agent: str, path: Path, data: dict, scope: str, risky_keys: tuple[str, ...], ignore: tuple[str, ...] = ()) -> Item:

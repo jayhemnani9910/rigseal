@@ -78,6 +78,9 @@ def hashing() -> bool:
 def hash_file(path: Path) -> str:
     if not _files:
         return ""
+    real = os.path.realpath(path)
+    if _scan is not None and real in _seen:  # links can lead to one big file a hundred times
+        return _seen[real]
     h = hashlib.sha256()
     try:
         with path.open("rb") as f:
@@ -85,6 +88,8 @@ def hash_file(path: Path) -> str:
                 h.update(chunk)
     except OSError as e:
         raise CollectError(f"cannot read {path}: {e}") from e
+    if _scan is not None:
+        _seen[real] = h.hexdigest()
     return h.hexdigest()
 
 
@@ -106,6 +111,7 @@ class Tree:
 
 
 _scan: dict[tuple[str, frozenset[str]], Tree] | None = None
+_seen: dict[str, str] = {}  # real path -> hash, within one scan
 _files = True
 
 
@@ -117,6 +123,7 @@ def one_scan(files: bool = True) -> Iterator[None]:
     gate needs, and it keeps a slow or hostile folder from holding up every tool call."""
     global _scan, _files
     _scan, _files = {}, files
+    _seen.clear()
     try:
         yield
     finally:

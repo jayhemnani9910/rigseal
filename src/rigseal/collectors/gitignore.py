@@ -28,9 +28,17 @@ def ignored_in(folder: Path) -> frozenset[str]:
     return frozenset("/" + p.rstrip("/") for p in found)
 
 
-def tracked(project: Path, pattern: str) -> set[str]:
+def tracked(project: Path, *patterns: str) -> set[str]:
     """Files git knows or would add, relative to the project. Without git, none."""
-    return _git(project, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", pattern]) or set()
+    return _git(project, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *patterns]) or set()
+
+
+def left_out(project: Path, paths: list[str]) -> set[str]:
+    """Those of the paths (files or folders) that a sparse checkout keeps off this disk."""
+    absent = [p for p in paths if p and not os.path.lexists(project / p)]
+    listed = _git(project, ["--literal-pathspecs", "ls-files", "-z", "-t", "--", *absent]) or set() if absent else set()
+    skipped = [f[2:] for f in listed if f.startswith("S ")]
+    return {p for p in absent if any(f == p or f.startswith(p + "/") for f in skipped)}
 
 
 def follow_links(item: Item, within: Path | None) -> None:
@@ -67,7 +75,7 @@ def _ask_git(folder: Path, paths: list[str]) -> set[str] | None:
 
 def _git(folder: Path, args: list[str], stdin: bytes = b"") -> set[str] | None:
     """The paths git prints, None if it refuses. Inside a git hook, GIT_DIR and the like would point it elsewhere.
-    It answers for another user's repo too, as in a container: the two commands used here only read file names."""
+    It answers for another user's repo too, as in a container: the commands used here only read file names."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k.startswith("GIT_CONFIG")}
     try:
         out = subprocess.run(["git", "-C", str(folder), "-c", "core.fsmonitor=false", "-c", "safe.directory=*", *args], input=stdin, capture_output=True, timeout=30, check=False, env=env)

@@ -16,7 +16,7 @@ from rigseal import lock as lk
 from rigseal.cache import Cache, cache_path
 from rigseal.capabilities import enrich
 from rigseal.collectors import AGENTS_OF, COLLECTORS
-from rigseal.collectors.gitignore import drop_ignored
+from rigseal.collectors.gitignore import drop_ignored, left_out
 from rigseal.collectors.scripts import script_items
 from rigseal.model import CollectError, Item, one_scan
 from rigseal.signing import SignError
@@ -108,7 +108,12 @@ def load_ctx(home: Path, project: Path | None, errors: dict[str, str] | None = N
     items = inventory(home, proj, errors, files)
     repo = lk.read_lock(lk.repo_lock_path(proj), repo=True) if proj else None
     machine = lk.read_lock(lk.machine_lock_path(home))
-    return Ctx(home, proj, items, lk.split(items, home, proj or home), repo, machine, errors or {})
+    current = lk.split(items, home, proj or home)
+    if files and proj and repo:  # what a sparse checkout left out is not gone: it stays as the lock has it
+        missing = {k: str(e.get("path", "")) for k, e in repo.items.items() if k not in current.repo}
+        out = left_out(proj, list(missing.values()))
+        current.repo.update({k: repo.items[k] for k, path in missing.items() if path in out})
+    return Ctx(home, proj, items, current, repo, machine, errors or {})
 
 
 def reread_machine(ctx: Ctx) -> None:

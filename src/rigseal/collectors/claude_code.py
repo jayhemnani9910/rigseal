@@ -205,12 +205,15 @@ def _source(root: Path, name: str) -> tuple[str, tuple[Path, object]] | None:
 
 def _package_skills(project: Path) -> list[Item]:
     """Skills in the packages of a monorepo: a session started at the top loads them once Claude works on files there."""
+    if not hashing():
+        return []
+    # git lists a link, not what is behind it: the folder itself or one above it can be the link.
+    found = tracked(project, ":(glob)*/**/.claude/skills/**", ":(glob)*/**/.claude/skills", ":(glob)*/**/.claude")
+    packages = {p[: p.index("/.claude")] for p in found if not p.startswith(".claude/")}
     items = []
-    for path in sorted(tracked(project, ":(glob)*/**/.claude/skills/*/SKILL.md")) if hashing() else []:
-        folder = (project / path).parent
-        if (project / path).is_file():
-            item = common.skill_item(AGENT, folder, "project", within=project)
-            item.name = f"{folder.parents[2].relative_to(project).as_posix()}/{folder.name}"
+    for package in sorted(packages):
+        for item in skill_dirs(project / package / ".claude" / "skills", "project", within=project):
+            item.name = f"{package}/{item.name}"
             items.append(item)
     return items
 
