@@ -24,7 +24,7 @@ HOME_VARS = re.compile(r"\$(\{)?HOME(?(1)\}|\b)|\$\{(env:HOME|userHome)\}")
 
 
 def script_items(items: list[Item], home: Path, project: Path | None) -> list[Item]:
-    folders = [Path(i.path) for i in items if i.kind in ("skill", "plugin")]  # hashed whole already
+    folders = {Path(i.path) for i in items if i.kind in ("skill", "plugin")}  # hashed whole already
     found: dict[tuple[str, str, str], Item] = {}
     for item in items:
         root = home if item.scope == "user" else project
@@ -33,7 +33,7 @@ def script_items(items: list[Item], home: Path, project: Path | None) -> list[It
         for word, base in _words(item, root):
             for top in (project, home) if item.scope == "local" else (root,):
                 path = _script(word, base, top, home, project)
-                if path is None or any(path.is_relative_to(f) for f in folders):
+                if path is None or not folders.isdisjoint(path.parents):
                     continue
                 name = ("~/" if top == home else "") + path.relative_to(top).as_posix()
                 if item.scope == "user" and path.name == "rigseal":  # the hook setup adds
