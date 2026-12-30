@@ -154,8 +154,8 @@ def read_lock(path: Path, repo: bool = False) -> Lock | None:
         text = path.read_text()
         if "\n<<<<<<< " in "\n" + text:
             raise CollectError(
-                f"{path} has merge conflicts. Merge the config files first, then take either side "
-                f"(`git checkout --ours {path.name}`, and its .sig if there is one) and run `rigseal approve`"
+                f"{path} has merge conflicts. Merge the config files first, then take one whole side of the lock: "
+                f"`git checkout HEAD -- {path.name}{f' {path.name}.sig' if path.with_name(path.name + '.sig').exists() else ''}`, and run `rigseal approve`"
             )
         doc = json.loads(text)
     except FileNotFoundError:

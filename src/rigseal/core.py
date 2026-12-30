@@ -231,7 +231,7 @@ def lock_problems(ctx: Ctx, lock: lk.Lock, require: bool, allowed: Path | None =
     if sig.is_symlink() or (sig.exists() and (not sig.is_file() or sig.stat().st_size > MAX_SIG_BYTES)):
         return [f"{sig} is not a signature file"]
     if sig.exists() and b"<<<<<<< " in sig.read_bytes():
-        return [f"{sig} has merge conflicts. Finish merging the config files, run `rigseal approve`, and commit the lock and its .sig"]
+        return [f"{sig} has merge conflicts. Merge the config files first, then take one whole side of the lock: `git checkout HEAD -- {lock.path.name} {sig.name}`, run `rigseal approve`, and commit both"]
     if not sig.exists():
         if lock.signed_by:
             return [f"{lock.path} says it is signed by {lock.signed_by} but {lock.sig_path.name} is missing"]

@@ -156,6 +156,8 @@ On a team, commit `rigseal.lock.sig` next to `rigseal.lock`, and a `.rigseal/all
 you@example.com namespaces="rigseal" ssh-ed25519 AAAA...
 ```
 
+Somebody new, or with a new key: merge the line with the key first, then they can sign. Somebody leaves: take their line out, and if they were the last to sign, have someone else run `rigseal approve` and commit the lock and its `.sig` in the same pull request. Without that nothing in the lock counts any more.
+
 Format details: [lockfile.md](lockfile.md).
 
 rigseal only reads files. It never runs MCP servers, and it never prints secret values: env vars, args and headers are hashed, and only their key names are shown. Of a command it keeps the program name (for npx/uvx the package and version too), and of a URL the host, without any `user:password@` part. Names that come from a config or a repo are printed with control and invisible characters escaped.
