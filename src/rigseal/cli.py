@@ -394,7 +394,7 @@ def _require_person() -> None:
     if os.environ.get("RIGSEAL_NONINTERACTIVE") == "1":
         return
     if not _interactive():
-        raise _fail("approving needs a person at a terminal.")
+        raise _fail("this needs a person at a terminal.")
 
 
 def _own_signer(ctx: Ctx, key: Path | None, no_sign: bool) -> str | None:

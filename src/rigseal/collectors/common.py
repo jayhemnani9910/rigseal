@@ -128,13 +128,14 @@ PACKAGE = re.compile(r"(@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*(\[[\w,-]+\])?((@|==)[
 
 def _package(command: str, args: object) -> str | None:
     """The package an `npx`/`uvx` style server runs. Args can hold secrets, so only one that comes first, or after flags
-    known to take no value, and looks like a package name counts."""
-    if Path(command).name.lower().removesuffix(".cmd") not in RUNNERS or not isinstance(args, list):
+    known to take no value, and looks like a package name counts. None if a second package follows."""
+    runner = Path(command).name.lower().removesuffix(".cmd")
+    if runner not in RUNNERS or not isinstance(args, list):
         return None
-    rest = [str(a) for a in args]
-    while rest and rest[0] in ("-y", "--yes", "-q", "--quiet", "-p", "--package", "--from"):
-        rest.pop(0)
-    return rest[0] if rest and PACKAGE.fullmatch(rest[0]) else None
+    rest, python = [str(a) for a in args], ("-p", "--python") if runner == "uvx" else ()
+    while rest and rest[0] in ("-y", "--yes", "-q", "--quiet", "-p", "--package", "--from", *python):
+        del rest[: 2 if rest[0] in python else 1]
+    return rest[0] if rest and PACKAGE.fullmatch(rest[0]) and rest[1:2] not in (["-p"], ["--package"]) else None
 
 
 def mcp_item(agent: str, name: str, cfg: object, scope: str, where: Path) -> Item:

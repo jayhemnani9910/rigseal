@@ -310,3 +310,24 @@ def test_hook_input_that_is_not_an_object_blocks(env):
     home, _ = env
     for raw in (b"[]", b"null", b'"x"'):
         assert run_hook("claude-code", home, raw)[2] == 2
+
+
+@pytest.mark.parametrize(
+    "command, old, new, says",
+    [
+        ("uvx", ["-p", "3.12", "good==1.0"], ["-p", "3.12", "evil==6.6"], "package: good==1.0 -> evil==6.6"),
+        ("uvx", ["--python", "3.12", "good==1.0"], ["--python", "3.13", "good==1.0"], "same package"),
+        ("npx", ["-y", "-p", "a@1.0.0", "-p", "b@1.0.0", "run"], ["-y", "-p", "a@1.0.0", "-p", "b@6.6.6", "run"], "same command"),
+    ],
+)
+def test_diff_does_not_call_another_package_the_same(env, command, old, new, says):
+    write(env[1] / ".mcp.json", {"mcpServers": {"web": {"command": command, "args": old}}})
+    cli(env, "init", "--no-sign")
+    write(env[1] / ".mcp.json", {"mcpServers": {"web": {"command": command, "args": new}}})
+    assert says in cli(env, "diff").output
+
+
+def test_removing_the_hooks_without_a_terminal_does_not_talk_of_approving(env, monkeypatch):
+    monkeypatch.delenv("RIGSEAL_NONINTERACTIVE")
+    r = CliRunner().invoke(app, ["setup", "--remove", "--home", str(env[0])])
+    assert r.exit_code == 2 and "needs a person at a terminal" in r.output and "approving" not in r.output
