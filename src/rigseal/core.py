@@ -38,9 +38,9 @@ def inventory(home: Path, project: Path | None, errors: dict[str, str] | None = 
                 if errors is None:
                     raise
                 errors.update(dict.fromkeys(AGENTS_OF[collect], str(e) or type(e).__name__))
-    if files:
-        if project:
+        if files and project:
             drop_ignored(items, project)
+    if files:
         items += script_items(items, home, project)
         cache = Cache(cache_path(home))
         enrich(items, cache)

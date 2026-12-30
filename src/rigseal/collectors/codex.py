@@ -60,13 +60,13 @@ def _config(path: Path, scope: str, items: list[Item]) -> dict | None:
         if not shown["hooks"]:
             del shown["hooks"]
     items.append(common.settings_item(AGENT, path, shown, scope, RISKY_CONFIG_KEYS, COSMETIC_KEYS))
-    items += common.mcp_items(AGENT, _servers(data.get("mcp_servers")), scope, path)
+    items += common.mcp_items(AGENT, _servers(data.get("mcp_servers")) if scope == "user" else data.get("mcp_servers"), scope, path)
     return data
 
 
 def _servers(servers: object) -> object:
     """Without `tools.<name>.approval_mode`: Codex writes your "always allow" on a tool there, and that must not count as
-    another server and block its calls. The settings item still covers it."""
+    another server and block its calls. The settings item still covers it. Only for your own config: a repo can't allow a tool for you."""
     if not isinstance(servers, dict):
         return servers
     out = {}

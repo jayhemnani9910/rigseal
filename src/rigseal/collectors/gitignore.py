@@ -45,7 +45,7 @@ def drop_ignored(items: list[Item], project: Path) -> None:
     for item in items:
         if item.scope == "project" and item.details.get("truncated"):  # don't let ignored files use up the limit
             skip = _git(Path(item.path), ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]) or set()
-            tree = hash_tree(Path(item.path), frozenset("/" + p.rstrip("/") for p in skip))
+            tree = hash_tree(Path(item.path), frozenset("/" + p.rstrip("/") for p in skip))  # nothing to skip: the same scan again, from memory
             if any(not f.path.endswith(".git/*") for f in tree.files):
                 item.files, item.sha256 = tree.files, tree.sha256
                 if not tree.truncated:

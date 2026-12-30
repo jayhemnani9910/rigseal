@@ -408,6 +408,11 @@ def _own_signer(ctx: Ctx, key: Path | None, no_sign: bool) -> str | None:
         raise _fail(str(e)) from e
 
 
+def _unsigned(ctx: Ctx) -> list[lk.Lock]:
+    """Locks nobody signed. One that `distrust` emptied is not as it is on disk, and must not be written that way."""
+    return [lock for lock in (ctx.repo, ctx.machine) if lock and not lock.signed_by and lock == lk.read_lock(lock.path)]
+
+
 def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: bool, allow_unsigned: bool) -> None:
     sign_key = None if no_sign else signing.signing_key(key, ctx.project)
     who = signing.identity(ctx.project)
@@ -417,16 +422,16 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
         current = ctx.current.repo
         only_notes = {k for k, e in ctx.repo.items.items() if k in current and lk.same_item(e, current[k])}
         todo = _approved(ctx, keys, who, keep=only_notes)
-    if key and not no_sign:  # you named a key: sign what isn't signed yet, too
+    signer = _own_signer(ctx, key, no_sign)
+    if sign_key and (key or signer):  # you named a key: sign what isn't signed yet, too. A new signer list asks for a signed machine lock
         paths = {lock.path for lock in todo}
-        todo += [lock for lock in (ctx.repo, ctx.machine) if lock and lock.items and not lock.signed_by and lock.path not in paths]
+        todo += [lock for lock in _unsigned(ctx) if lock.path not in paths and (key or lock is ctx.machine)]
     signed = [lock for lock in todo if lock.signed_by]
     if sign_key is None and signed and not allow_unsigned:
         raise _fail(
             f"{signed[0].path} is signed; approving without a key would drop the signature. "
             "Pass --key, or --allow-unsigned if that is what you want."
         )
-    signer = _own_signer(ctx, key, no_sign)
     try:
         for lock in todo:
             out.print(_save(lock, sign_key, who))
@@ -620,8 +625,7 @@ def approve(
     wanted = {_full_key(k, pending) for k in keys} if keys else None
     if wanted and (unknown := wanted - {c.key for c in pending}):
         raise _fail(f"not a pending change: {', '.join(sorted(unknown))}. See `rigseal diff`.")
-    unsigned = [lock for lock in (ctx.repo, ctx.machine) if lock and lock.items and not lock.signed_by] if key and not no_sign else []
-    if not pending and not unsigned:
+    if not pending and not (key and not no_sign and _unsigned(ctx)):
         out.print("nothing to approve")
         return
     if pending and not yes and os.environ.get("RIGSEAL_NONINTERACTIVE") != "1":

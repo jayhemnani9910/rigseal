@@ -70,9 +70,9 @@ def _covers(item_path: str | None, file_path: str) -> bool:
 
 
 def _deny_text(c: Change, note: str | None = None) -> str:
-    """`note` says what is wrong with a lock's signature: then approving again is not enough."""
+    """`note` can say what is wrong with a lock's signature: then approving again is not enough."""
     if note:
-        return f"{_deny_text(c)} Signature problem: {note}"
+        return f"{_deny_text(c)} Note: {note}"
     if c.status == "unaccepted":
         return f'rigseal: MCP server "{show(_parts(c.key)[3])}" came with this repo\'s rigseal.lock and is not approved on this machine yet ("{show(c.key)}"). {FIX}'
     return f'rigseal: MCP server "{show(_parts(c.key)[3])}" was {c.status} since the last approve ("{show(c.key)}"). {FIX}'
@@ -179,7 +179,7 @@ def codex(payload: dict, found: list[Change], paths: dict[str, str], note: str |
         known = drifted_servers([Change(k, "known", "") for k in paths], "codex")
         if any(n in known for n in names):
             return None, 0
-        return _claude_deny(f"rigseal: a Codex MCP server changed since the last approve, and this tool can't be tied to a server rigseal knows. {FIX}"), 0
+        return _claude_deny(f"rigseal: a Codex MCP server changed since the last approve, and this tool can't be tied to a server rigseal knows. {FIX}" + (f" Note: {note}" if note else "")), 0
 
     return None, 0
 
@@ -203,7 +203,7 @@ def gemini(payload: dict, found: list[Change], note: str | None, broken: str | N
             c = drifted.get(_norm(server))
             return ({"decision": "deny", "reason": _deny_text(c, note)} if c else None), 0
         if drifted:  # e.g. read_mcp_resource, which reaches a server without naming it
-            return {"decision": "deny", "reason": f"rigseal: a Gemini CLI MCP server changed since the last approve, and this tool doesn't say which server it uses. {FIX}"}, 0
+            return {"decision": "deny", "reason": f"rigseal: a Gemini CLI MCP server changed since the last approve, and this tool doesn't say which server it uses. {FIX}" + (f" Note: {note}" if note else "")}, 0
     return None, 0
 
 

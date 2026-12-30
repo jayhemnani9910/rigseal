@@ -41,8 +41,8 @@ def script_items(items: list[Item], home: Path, project: Path | None) -> list[It
             # A command can name the folder it starts in: `cd x && ./y.sh`, `uv --directory x run y.py`.
             bases = [base, *(d for w in words if (d := _folder(w, base, tops, home, here)))]
             # Which folder it really starts in is not known: a name found in two of them counts in both.
-            for word, start, top in product(words, bases, tops):
-                path = _script(word, start, top, home, here)
+            for word, start in product(words, bases):
+                path, top = next(((p, t) for t in tops if (p := _script(word, start, t, home, here))), (None, root))
                 if path is None or not folders.isdisjoint(path.parents):
                     continue
                 if item.scope == "user" and path.name == "rigseal":  # the hook setup adds

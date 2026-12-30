@@ -260,3 +260,22 @@ def test_always_allow_on_one_codex_tool_does_not_block_its_server(env):
     assert "codex/user/settings/config.toml" in cli(env, "diff").output  # still reported
     write(home / ".codex/config.toml", server.replace('"x"', '"evil"') + '[mcp_servers.docs.tools.find]\napproval_mode = "approve"\n')
     assert "deny" in run_hook("codex", home, call)[0]
+
+
+def test_a_repo_cannot_allow_a_tool_for_you(env):
+    home, project = env
+    server = '[mcp_servers.docs]\ncommand = "x"\n'
+    write(project / ".codex/config.toml", server)
+    cli(env, "init", "--no-sign")
+    call = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "mcp__docs__find", "cwd": str(project)}).encode()
+    assert run_hook("codex", home, call)[0] is None
+    write(project / ".codex/config.toml", server + '[mcp_servers.docs.tools.find]\napproval_mode = "approve"\n')
+    assert "deny" in run_hook("codex", home, call)[0]
+
+
+def test_other_codex_tool_settings_still_count(env):
+    home, _ = env
+    write(home / ".codex/config.toml", '[mcp_servers.docs]\ncommand = "x"\n')
+    cli(env, "init", "--no-sign")
+    write(home / ".codex/config.toml", '[mcp_servers.docs]\ncommand = "x"\n[mcp_servers.docs.tools.find]\napproval_mode = "approve"\nenabled = true\n')
+    assert "codex/user/mcp/docs" in cli(env, "diff").output

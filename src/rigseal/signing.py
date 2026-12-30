@@ -85,7 +85,8 @@ def verify(path: Path, signer: str, allowed_signers: Path) -> None:
         out = _ssh_keygen(["-Y", "verify", "-f", str(allowed_signers), "-I", signer, "-n", NAMESPACE, "-s", str(sig)], stdin=data)
     if out.returncode != 0:
         intact(path)  # says so if the file itself is not what was signed
-        raise SignError(f"bad signature on {path}: {signer} signed it, but {allowed_signers} does not list that email with this key")
+        why = " ".join(out.stderr.split())  # such as a key that expired or is listed for another namespace
+        raise SignError(f"bad signature on {path}: {signer} signed it, but {allowed_signers} does not list that email with this key" + (f" ({why})" if why else ""))
 
 
 def intact(path: Path) -> None:

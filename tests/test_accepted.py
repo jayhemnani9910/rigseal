@@ -512,3 +512,54 @@ def test_lock_errors_say_what_to_do(env):
     (project / "rigseal.lock").unlink()
     write(home / ".rigseal/machine.lock", "{")
     assert "rigseal setup" in cli(home, project, "check").output
+
+
+def test_starting_to_sign_signs_a_machine_lock_that_only_remembers_repos(env, tmp_path, key):
+    home, project = env
+    (home / ".claude/settings.json").unlink()
+    cli(home, project, "approve", "-y", "--no-sign")
+    assert not json.loads((home / ".rigseal/machine.lock").read_text())["items"]
+    assert cli(home, project, "approve", "-y", "--key", str(key)).exit_code == 0
+    assert cli(home, project, "check").exit_code == 0 and not denied(home, project)
+    (tmp_path / "bare").mkdir()
+    fresh = tmp_path / "fresh"
+    cli(fresh, tmp_path / "bare", "init", "--no-sign")
+    signers(fresh / ".rigseal/allowed_signers", key)
+    assert cli(fresh, tmp_path / "bare", "approve", "-y", "--key", str(key)).exit_code == 0
+    assert cli(fresh, tmp_path / "bare", "check").exit_code == 0
+
+
+def test_a_key_from_the_environment_signs_the_machine_lock_too(env, key, monkeypatch):
+    home, project = env
+    servers(project, db="db-mcp", old="old-mcp")
+    cli(home, project, "approve", "-y", "--no-sign")
+    servers(project, db="db-mcp")
+    monkeypatch.setenv("RIGSEAL_SIGNING_KEY", str(key))
+    assert cli(home, project, "approve", "-y").exit_code == 0
+    r = cli(home, project, "check")
+    assert r.exit_code == 0 and not denied(home, project), r.output
+
+
+def test_signing_one_item_does_not_empty_the_other_lock(env, key):
+    """An unsigned lock that a signer list refuses counts as empty while approving: it must not be written that way."""
+    home, project = env
+    cli(home, project, "approve", "-y", "--no-sign")
+    signers(project / ".rigseal/allowed_signers", key)
+    write(home / ".claude/settings.json", '{"env": {"A": "b"}}')
+    assert cli(home, project, "approve", "claude-code/user/settings/settings.json", "-y", "--key", str(key)).exit_code == 0
+    assert DB in json.loads((project / "rigseal.lock").read_text())["items"]
+
+
+def test_a_key_listed_for_something_else_is_explained(env, tmp_path, key):
+    home, project = env
+    sign_as_author(tmp_path, key)
+    write(tmp_path / "list", f'me@example.com namespaces="git" {key.with_name(key.name + ".pub").read_text()}')
+    assert "namespace" in cli(home, project, "check", "--repo", "--allowed-signers", str(tmp_path / "list")).output
+
+
+def test_another_agents_broken_config_is_not_called_a_signature_problem(env):
+    home, project = env
+    write(home / ".codex/config.toml", "nope = = 1")
+    payload = {"hook_event_name": "PreToolUse", "tool_name": "mcp__db__q", "cwd": str(project)}
+    reply = run_hook("claude-code", home, json.dumps(payload).encode())[0]
+    assert "deny" in reply and "codex" in reply and "ignature" not in reply

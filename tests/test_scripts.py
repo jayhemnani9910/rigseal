@@ -219,3 +219,29 @@ def test_the_same_file_name_in_two_folders_tracks_both(env):
     write(project / "srv/main.py", "x")
     servers(env, a={"command": "uv", "args": ["--directory", "srv", "run", "main.py"]})
     assert scripts(env) == {"claude-code/project/srv/main.py", "claude-code/project/main.py"}
+
+
+def test_a_project_inside_the_home_folder_lists_its_local_script_once(env):
+    home, _ = env
+    project = home / "code/repo"
+    write(project / "run.py", "x")
+    write(project / ".claude/settings.local.json", {"statusLine": {"command": "./run.py"}})
+    assert scripts((home, project)) == {"claude-code/local/run.py"}
+
+
+def test_a_huge_folder_under_many_names_is_not_hashed_again_for_each(env, monkeypatch):
+    from rigseal import model
+
+    _, project = env
+    monkeypatch.setattr(model, "MAX_TREE_FILES", 5)
+    for i in range(10):
+        write(project / f"big/{i}.md", "x")
+    write(project / "big/out/x", "x")
+    write(project / ".gitignore", "out/\n")
+    (project / ".claude/skills").mkdir(parents=True)
+    for i in range(20):
+        (project / f".claude/skills/s{i}").symlink_to("../../big")
+    calls, real = [], model._hash_tree
+    monkeypatch.setattr(model, "_hash_tree", lambda root, ignore: calls.append(root) or real(root, ignore))
+    inventory(*env)
+    assert len(calls) <= 2
