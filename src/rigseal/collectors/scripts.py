@@ -16,7 +16,7 @@ from pathlib import Path
 from rigseal.capabilities import CODE_SUFFIXES, SHELL_SUFFIXES
 from rigseal.collectors import common
 from rigseal.collectors.gitignore import is_ignored
-from rigseal.model import Item
+from rigseal.model import CollectError, Item
 
 SUFFIXES = SHELL_SUFFIXES | CODE_SUFFIXES
 COMMAND_KEYS = {"command", "commandWindows", "command_windows", "bash", "powershell", "windows", "linux", "osx", "exec", "args"}  # in hooks, over all agents
@@ -32,12 +32,16 @@ PROJECT_VARS = re.compile(
 OTHER_VARS = re.compile(r"(\$env:\w+|\$\w+|\$\{(?!(CLAUDE_PROJECT_DIR|HOME)\})[^{}]*(\{[^{}]*\}[^{}]*)*\}|\$\([^()]*\)|`[^`]*`)[\"']?(?=[/\\])")
 HOME_VARS = re.compile(r"\$(\{)?HOME(?(1)\}|\b)|\$\{(env:HOME|userHome)\}")
 
+LONGEST_PATH = 4096  # Linux opens nothing longer, and taking such a word apart as a path would take minutes
+MOST_PLACES = 200_000  # words times folders, over all commands: far more than any real setup has, and still seconds
+
 Start = tuple[Path, bool]  # a folder a command starts in, and whether its path is one only this machine has
 
 
 def script_items(items: list[Item], home: Path, project: Path | None) -> list[Item]:
     folders = {Path(i.path) for i in items if i.kind in ("skill", "plugin")}  # hashed whole already
     found: dict[tuple[str, str, str], Item] = {}
+    looked = 0
     for item in items:
         root = home if item.scope == "user" else project
         if root is None or item.scope not in ("user", "project", "local") or item.kind not in ("mcp", "settings"):
@@ -51,6 +55,9 @@ def script_items(items: list[Item], home: Path, project: Path | None) -> list[It
             for w in words:
                 if d := _folder(w, base[0], tops, home, here):
                     bases[d] = bases.get(d, True) and _pinned(w, base[1])
+            looked += len(words) * len(bases)
+            if looked > MOST_PLACES:
+                raise CollectError(f"{item.path}: a command there names too many folders to look for its scripts in all of them")
             # Which folder it really starts in is not known: a name found in two of them counts in both.
             for word, (start, pinned) in product(words, bases.items()):
                 path, top = next(((p, t) for t in tops if (p := _script(word, start, t, home, here))), (None, root))
@@ -91,7 +98,7 @@ def _commands(item: Item, root: Path, home: Path, project: Path | None) -> Itera
         if isinstance(tools := raw.get("tools"), dict):  # Gemini CLI
             commands += [(list(_strings(tools.get(k), True)), base) for k in ("discoveryCommand", "callCommand")]
     for command, base in commands:
-        yield list(dict.fromkeys(w for part in command for w in (part, *_split(part)))), base
+        yield list(dict.fromkeys(w for part in command for w in (part, *_split(part)) if len(w) <= LONGEST_PATH)), base
 
 
 def _start(entry: dict, base: Start, home: Path, project: Path | None) -> Start:

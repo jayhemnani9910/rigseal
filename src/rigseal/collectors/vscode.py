@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from rigseal.collectors import common
-from rigseal.model import Item
+from rigseal.model import Item, hash_json
 from rigseal.readers import read_json
 
 VSCODE = "vscode"
@@ -112,8 +112,7 @@ def _mcp(agent: str, path: Path, key: str, scope: str) -> list[Item]:
     if agent == VSCODE and isinstance(servers, dict) and isinstance(inputs, list):
         # An input of this type runs a command of VS Code when a server that names it starts, so it is part of that server.
         # One input can name another, so a server that names any counts with all of them.
-        commands = [i for i in inputs if isinstance(i, dict) and i.get("type") == "command"]
-        for name, cfg in servers.items():
-            if commands and isinstance(cfg, dict) and "${input:" in json.dumps(cfg):
-                servers = {**servers, name: {**cfg, "inputs": commands}}
+        if commands := [i for i in inputs if isinstance(i, dict) and i.get("type") == "command"]:
+            extra = {"inputs": hash_json(commands)}
+            servers = {n: {**c, **extra} if isinstance(c, dict) and "${input:" in json.dumps(c) else c for n, c in servers.items()}
     return common.mcp_items(agent, servers, scope, path)

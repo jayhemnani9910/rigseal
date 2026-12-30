@@ -41,8 +41,9 @@ from rigseal.signing import SignError
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 # soft_wrap: the terminal wraps long lines, so a path is never cut in two by a line break we added.
-out = Console(soft_wrap=True)
-err = Console(stderr=True, soft_wrap=True)
+# highlight: Rich's colouring of numbers and paths takes minutes on a very long name.
+out = Console(soft_wrap=True, highlight=False)
+err = Console(stderr=True, soft_wrap=True, highlight=False)
 
 ProjectOpt = Annotated[
     Path | None,
