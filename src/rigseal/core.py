@@ -72,12 +72,22 @@ def _is_yours(item: Item, project: Path) -> bool:
 
 
 def project_root(start: Path, home: Path) -> Path:
-    """You or the agent may be in a subfolder; the project's lock and config live at its top."""
+    """You or the agent may be in a subfolder; the project's lock and config live at its top. A folder approved here with
+    a lock of its own stays a project when that lock is gone: a pull that deletes it must not hide what changed there."""
     start, home = start.resolve(), home.expanduser().resolve()
+    approved: set[str] | None = None
     for folder in (start, *start.parents):
         if folder == home:
             break
         if (folder / lk.REPO_LOCK_NAME).exists() or (folder / ".git").exists():
+            return folder
+        if approved is None:
+            try:
+                machine = lk.read_lock(lk.machine_lock_path(home))
+            except CollectError:  # whoever needs this lock next says what is wrong with it
+                machine = None
+            approved = set(machine.accepted) if machine else set()
+        if approved and main_checkout(folder) in approved:
             return folder
     return start
 

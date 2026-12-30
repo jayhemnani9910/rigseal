@@ -41,6 +41,7 @@
 - The check before an MCP call stops after 20 seconds and denies the call, before the agent's own time limit passes. Odd config files in a repo that kept rigseal busy for minutes are read quickly, or refused. The host and command shown never hold part of a password.
 - `approve` and `init --force` no longer drop entries they can't compare: when a lock would be written anew and one agent's config can't be read, or files are left out by a sparse checkout, they stop and name them. An unsigned lock never replaces a signed one in a repo that lists its signers.
 - `setup` says when your own settings keep its hooks off. The git commands in messages work from a subfolder and in a sparse checkout.
+- A package with a lock of its own is still checked when a pull request or a pull deletes that lock. Before, the GitHub Action and the hooks looked at the lock at the repo's top instead.
 - Signing: another git email in one repo no longer undoes the approvals of the others. When the key can't sign, rigseal says how to unlock it instead of how to stop signing. Two approves at the same time no longer lose one.
 - When the signing key is missing, the error names the options that go on without it. `rigseal init` in a clone with a lock points to `setup`.
 - Switching a hook off in Codex's `/hooks` is reported, and `status` says so when it is rigseal's. A VS Code input of type `command` counts as part of the server that uses it. The Codex app's looks are no drift.
