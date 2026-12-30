@@ -15,7 +15,7 @@ from pathlib import PurePosixPath
 from rigseal.lock import item_key
 from rigseal.model import Finding, Item
 
-TEXT_RULE_KINDS = {"skill", "command", "agent", "rule", "instructions", "prompt", "plugin"}
+TEXT_RULE_KINDS = {"skill", "command", "agent", "rule", "instructions", "prompt", "plugin", "workflow"}
 
 # Cyrillic and Greek letters that look like Latin ones.
 HOMOGLYPHS = str.maketrans(
@@ -32,8 +32,10 @@ def fold(text: str) -> str:
 
 
 def mixed_word(text: str) -> bool:
-    """A run of letters that holds both a Latin and a Cyrillic one. Each run is read once, however long it is."""
-    return any(LATIN.search(w) and CYRILLIC.search(w) for w in LETTER_RUN.findall(text) if not w.isascii())
+    """A run of letters that holds both a Latin and a Cyrillic one, and could pass for Latin: a Cyrillic letter that
+    looks like none is how Russian writes about an API or a PR. Each run is read once, however long it is."""
+    mixed = (w for w in LETTER_RUN.findall(text) if not w.isascii() and LATIN.search(w) and CYRILLIC.search(w))
+    return any(not any(c.isalpha() for c in CYRILLIC.findall(w.translate(HOMOGLYPHS))) for w in mixed)
 
 
 def followed_by(first: str, then: str, between: str = r"[^\n]") -> str:
@@ -45,8 +47,10 @@ def followed_by(first: str, then: str, between: str = r"[^\n]") -> str:
 # Binaries, archives, release assets, paste sites, shorteners, tunnels, raw IPs. Not install scripts: docs use those a lot.
 DOWNLOAD_URL = re.compile(
     followed_by(r"https?://", r"\.(zip|exe|dmg|pkg|msi|7z|rar|appimage|scr)\b|/releases/download/", r"[^\s)\]>'\"]") + "|"
-    r"https?://(www\.)?(glot\.io|pastebin\.com|paste\.ee|hastebin\.com|transfer\.sh|bit\.ly|tinyurl\.com|[\w-]+\.ngrok\S*|[\w-]+\.trycloudflare\.com)|"
-    r"https?://\d{1,3}(\.\d{1,3}){3}",
+    r"https?://(www\.)?(glot\.io|pastebin\.com|paste\.ee|hastebin\.com|transfer\.sh|bit\.ly|tinyurl\.com)|"
+    # Webhook tutorials name bare tunnels all the time.
+    + followed_by(r"https?://[\w-]+\.(ngrok|trycloudflare)", r"\.(sh|bash|ps1|bat|cmd|py|js)\b", r"[\w.:/-]") + "|"
+    r"https?://(?!127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d{1,3}(\.\d{1,3}){3}",  # not this machine or network
     re.I,
 )
 PREREQ = re.compile(
@@ -64,23 +68,24 @@ DECODE = re.compile(
 )
 EXEC_DECODED = re.compile(
     followed_by(r"base64\s+(-d|--decode|-D)|xxd\s+-r|openssl\s+(enc|base64)\s+-d", r"\|\s*(sudo\s+)?(ba|z|da)?sh\b", r"[^\n|]") + "|"
-    r"\b(eval|exec)\s*\(\s*(atob|Buffer\.from|base64|b64decode|codecs|bytes\.fromhex|zlib|marshal|compile)|"
+    r"\b(eval|exec)\s*\(\s*(atob|Buffer\.from|base64(\.|_?decode)|b64decode|codecs\.|bytes\.fromhex|zlib\.|marshal\.|compile\s*\()|"
     r"\bexec\s*\(\s*open\s*\(|\beval\s*\(\s*(fs\.)?readFileSync|"
-    r"iex\s*\(\s*(New-Object\s+Net\.WebClient|irm|iwr|Invoke-RestMethod|Invoke-WebRequest)|\|\s*iex\b",
+    + followed_by("FromBase64String", r"\|\s*iex\b") + "|" + followed_by(r"\biex\b", "FromBase64String"),
     re.I,
 )
 # Common in honest install docs, so medium: `curl https://x/install.sh | bash`.
 PIPE_TO_SHELL = re.compile(
     followed_by(r"\b(curl|wget)\b", r"\|\s*((sudo\s+)?(ba|z|da)?sh|python3?|perl|ruby|node)\b", r"[^\n|]") + "|"
-    r"(eval|source)\s+\"?\$\(\s*(curl|wget)|source\s+<\(\s*(curl|wget)",
+    r"(eval|source)\s+\"?\$\(\s*(curl|wget)|source\s+<\(\s*(curl|wget)|"
+    r"\biex\s*\(+\s*(New-Object\s+Net\.WebClient|irm|iwr|Invoke-RestMethod|Invoke-WebRequest)|\|\s*iex\b",
     re.I,
 )
-ARCHIVE = re.compile(r"\.(zip|rar|7z)\b|\b(zip|archive|rar|7z|7-zip)\b", re.I)
+ARCHIVE = re.compile(r"\.(zip|rar|7z)\b|(?<!#)\b(zip|archive|rar|7z|7-zip)\b(?!\s*code)", re.I)
 ARCHIVE_PASSWORD = re.compile(r"\b(password|passcode)\b\s*(is|[:=])\s*[`'\"*]*\S{3,}", re.I)
 REVERSE_SHELL = re.compile(
-    r"/dev/(tcp|udp)/|" + followed_by(r"\bn(c|cat|etcat)\b", r"\s-(e|c)\s") + r"|bash\s+-i\s*>&|\bsh\s+-i\s*[<>]&|"
+    r"/dev/(tcp|udp)/(?!(localhost|127\.0\.0\.1)/)|" + followed_by(r"(?<![${])\bn(c|cat|etcat)\b", r"\s-(e|c)\s") + r"|bash\s+-i\s*>&|\bsh\s+-i\s*[<>]&|"
     + followed_by("mkfifo", r"\bn(c|cat)\b") + "|" + followed_by(r"socat\b", "exec:")
-    + r"|pty\.spawn\s*\(|os\.dup2\s*\(\s*\w+\.fileno\(\)",
+    + r"|os\.dup2\s*\(\s*\w+\.fileno\(\)",
     re.I,
 )
 PY_SOCKET_SHELL = (re.compile(r"socket\.socket\s*\("), re.compile(r"os\.dup2|pty\.spawn|stdin\s*=\s*\w+\.(fileno|makefile)"))
@@ -104,13 +109,13 @@ HINTS: dict[re.Pattern, tuple[str, ...]] = {
     DOWNLOAD_URL: ("http",),
     DECODE: ("base64", "b64decode", "atob", "fromhex", "unhexlify", "xxd", "certutil", "codecs"),
     ARCHIVE_PASSWORD: ("password", "passcode"),
-    REVERSE_SHELL: ("/dev/tcp", "/dev/udp", "nc", "cat", "bash -i", "sh -i", "mkfifo", "socat", "pty.spawn", "dup2"),
+    REVERSE_SHELL: ("/dev/tcp", "/dev/udp", "nc", "cat", "bash -i", "sh -i", "mkfifo", "socat", "dup2"),
     STRONG_SECRETS: (
         ".ssh", "id_rsa", "id_ed25519", ".aws", ".git-credentials", ".gnupg", "/etc/shadow", "keychain", "wallet",
         "bitcoin", "electrum", "exodus", "metamask", "login data", "cookies", "google-chrome", "chromium", "bravesoftware",
     ),
-    EXEC_DECODED: ("base64", "xxd", "openssl", "eval", "exec", "iex"),
-    PIPE_TO_SHELL: ("curl", "wget", "source"),
+    EXEC_DECODED: ("base64", "xxd", "openssl", "eval", "exec"),
+    PIPE_TO_SHELL: ("curl", "wget", "source", "iex"),
 }  # fmt: skip
 
 
@@ -171,13 +176,14 @@ def text_findings(item: Item) -> list[Finding]:
     if item.kind not in TEXT_RULE_KINDS:
         return []
     key = item_key(item)
-    seen: set[str] = set()
-    out: list[Finding] = []
+    worst: dict[str, Finding] = {}  # one finding per rule per item: the first file, or the first where it is high
     for rel, hits in item.file_hits:
         for rule, sev, msg in hits:
-            if rule not in seen:  # one finding per rule per item, naming the first file
-                seen.add(rule)
-                out.append(Finding(rule, sev, key, f"{msg} ({rel})", file=rel))
+            here = Finding(rule, sev, key, f"{msg} ({rel})", file=rel)
+            if rule not in worst or (sev == "high" and worst[rule].severity != "high"):
+                worst[rule] = here
+
+    out = list(worst.values())
 
     # R12: hidden folders, binaries or archives shipped inside a skill, command or agent.
     if item.kind in ("skill", "command", "agent"):

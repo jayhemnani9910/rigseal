@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -70,9 +70,17 @@ def hash_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def hashing() -> bool:
+    """False while only config files are read (see `one_scan`)."""
+    return _files
+
+
 def hash_file(path: Path) -> str:
     if not _files:
         return ""
+    real = os.path.realpath(path)
+    if _scan is not None and real in _seen:  # links can lead to one big file a hundred times
+        return _seen[real]
     h = hashlib.sha256()
     try:
         with path.open("rb") as f:
@@ -80,6 +88,8 @@ def hash_file(path: Path) -> str:
                 h.update(chunk)
     except OSError as e:
         raise CollectError(f"cannot read {path}: {e}") from e
+    if _scan is not None:
+        _seen[real] = h.hexdigest()
     return h.hexdigest()
 
 
@@ -101,6 +111,8 @@ class Tree:
 
 
 _scan: dict[tuple[str, frozenset[str]], Tree] | None = None
+_seen: dict[str, str] = {}  # real path -> hash, within one scan
+_answers: dict[str, frozenset[str]] = {}
 _files = True
 
 
@@ -112,15 +124,25 @@ def one_scan(files: bool = True) -> Iterator[None]:
     gate needs, and it keeps a slow or hostile folder from holding up every tool call."""
     global _scan, _files
     _scan, _files = {}, files
+    _seen.clear()
+    _answers.clear()
     try:
         yield
     finally:
         _scan, _files = None, True
 
 
+def once_per_scan(key: str, ask: Callable[[], frozenset[str]]) -> frozenset[str]:
+    if _scan is None:
+        return ask()
+    if key not in _answers:
+        _answers[key] = ask()
+    return _answers[key]
+
+
 def hash_tree(root: Path, ignore: frozenset[str] = frozenset()) -> Tree:
     """Hash every file under root, dotfiles included. Symlinks are recorded by target, not followed.
-    Names in `ignore` (files or folders) are skipped, for agent bookkeeping that changes every session."""
+    Files and folders whose real path is in `ignore` are skipped."""
     if not _files:
         return Tree("", [])
     if _scan is None:
@@ -134,16 +156,26 @@ def hash_tree(root: Path, ignore: frozenset[str] = frozenset()) -> Tree:
 def _hash_tree(root: Path, ignore: frozenset[str]) -> Tree:
     files: list[FileHash] = []
     total = 0
+    real = os.path.realpath(root)
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in ignore)
         base = Path(dirpath)
+        if ignore:
+            at = os.path.normpath(os.path.join(real, base.relative_to(root)))
+            dirnames[:] = [d for d in dirnames if os.path.join(at, d) not in ignore]
+            filenames = [f for f in filenames if os.path.join(at, f) not in ignore]
+        dirnames.sort()
+        names = dirnames if ".git" in dirnames else filenames  # a file in a submodule or worktree
+        if ".git" in names and not (base / ".git").is_symlink():
+            # Noted, not hashed: no agent loads it, and a skill that is a git checkout would change with every fetch.
+            names.remove(".git")
+            files.append(FileHash((base / ".git/*").relative_to(root).as_posix(), hash_bytes(b"not hashed")))
         # os.walk does not descend into symlinked dirs, so record them here.
-        for name in sorted(dirnames + [f for f in filenames if f not in ignore]):
+        for name in sorted(dirnames + filenames):
             p = base / name
             rel = p.relative_to(root).as_posix()
             try:
                 if p.is_symlink():
-                    files.append(FileHash(rel, hash_bytes(b"symlink:" + os.readlink(p).encode(errors="surrogateescape"))))
+                    files.append(FileHash(rel, hash_bytes(b"symlink:" + link_target(p).encode(errors="surrogateescape"))))
                     continue
                 size = p.stat().st_size if p.is_file() else None
             except OSError as e:
@@ -156,6 +188,15 @@ def _hash_tree(root: Path, ignore: frozenset[str]) -> Tree:
                 files.append(FileHash(rel, hash_file(p)))
     files.sort(key=lambda f: f.path)
     return Tree(tree_digest(files), files)
+
+
+def portable(path: str, sep: str = os.sep) -> str:
+    """With forward slashes, so a lock written on Windows holds elsewhere."""
+    return path.replace("\\", "/") if sep == "\\" else path
+
+
+def link_target(path: Path) -> str:
+    return portable(os.readlink(path))
 
 
 def tree_digest(files: list[FileHash]) -> str:

@@ -1,4 +1,6 @@
+import hashlib
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -252,8 +254,12 @@ def test_signer_list_is_written_only_once_signing_worked(env, tmp_path, monkeypa
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "dev@example.com", "-f", str(key)], check=True)
     key.unlink()  # only the public half is left, and no ssh-agent holds the private one
     monkeypatch.delenv("SSH_AUTH_SOCK", raising=False)
+    before = settings(home)
     r = cli(env, "setup", "--key", str(key) + ".pub")
     assert r.exit_code == 2 and not (home / ".rigseal/allowed_signers").exists()
+    # Hooks without a machine lock would deny every MCP call.
+    assert settings(home) == before and "hooks off for claude-code" in r.output
+    assert not any("rigseal hook" in p.read_text() for p in home.rglob("*.json"))
     assert cli(env, "setup", "--no-sign").exit_code == 0
     assert cli(env, "check").exit_code == 0
 
@@ -274,7 +280,7 @@ def test_hook_under_a_matcher_that_skips_mcp_is_not_on(env):
     assert "claude-code on" not in cli(env, "status").output
     assert cli(env, "setup", "--no-sign").exit_code == 0
     groups = settings(home)["hooks"]["PreToolUse"]
-    assert any(g["matcher"] == "mcp__.*" and g["hooks"][0]["command"] == "rigseal hook claude-code" for g in groups)
+    assert any(g["matcher"] == "mcp__.*|.*McpResource.*|^Skill$" and g["hooks"][0]["command"] == "rigseal hook claude-code" for g in groups)
     assert "claude-code on" in cli(env, "status").output
 
 
@@ -324,7 +330,7 @@ def test_setup_adds_codex_hooks_and_says_to_trust_them(env):
     r = cli(env, "setup", "--no-sign")
     assert r.exit_code == 0 and "/hooks" in r.output
     doc = json.loads((home / ".codex/hooks.json").read_text())
-    assert doc["hooks"]["PreToolUse"] == [{"matcher": "mcp__.*", "hooks": [{"type": "command", "command": "rigseal hook codex", "timeout": 30, "onFailure": "block"}]}]
+    assert doc["hooks"]["PreToolUse"] == [{"matcher": "mcp__.*|.*mcp_resource.*", "hooks": [{"type": "command", "command": "rigseal hook codex", "timeout": 30, "onFailure": "block"}]}]
     assert "codex on (trust it in Codex: /hooks)" in cli(env, "status").output
     assert cli(env, "check").exit_code == 0  # hooks.json is in the lock
     assert "already set up" in cli(env, "setup", "--no-sign").output
@@ -367,3 +373,202 @@ def test_setup_remove_goes_on_past_a_file_it_cannot_rewrite(env):
     r = cli(env, "setup", "--remove")
     assert r.exit_code == 2 and "by hand" in r.output
     assert json.loads((home / ".cursor/hooks.json").read_text())["hooks"] == {}
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs a folder it can't write to")
+def test_one_agents_read_only_settings_do_not_stop_setup_or_remove(env):
+    home, _ = env
+    locked = home / ".cursor"
+    locked.mkdir(exist_ok=True)
+    locked.chmod(0o555)
+    try:
+        r = cli(env, "setup", "--no-sign")
+        assert r.exit_code == 2 and ".cursor/hooks.json" in r.output.replace("\n", "")
+        assert (home / ".rigseal/machine.lock").exists() and "rigseal hook" in (home / ".claude/settings.json").read_text()
+        locked.chmod(0o755)
+        assert cli(env, "setup", "--no-sign").exit_code == 0
+        (home / ".claude").chmod(0o555)
+        r = cli(env, "setup", "--remove")
+        assert r.exit_code == 2 and "rigseal hook" not in (locked / "hooks.json").read_text()
+    finally:
+        locked.chmod(0o755)
+        (home / ".claude").chmod(0o755)
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs a folder it can't write to")
+def test_a_later_setup_and_copilots_own_file_survive_read_only_folders(env):
+    home, _ = env
+    (home / ".copilot").mkdir()
+    assert cli(env, "setup", "--no-sign").exit_code == 0
+    folder = home / ".copilot/hooks"
+    folder.chmod(0o555)
+    try:
+        r = cli(env, "setup", "--remove")
+        assert r.exit_code == 2 and (folder / "rigseal.json").exists() and "rigseal hook" not in (home / ".claude/settings.json").read_text()
+        (folder.parent / "hooks").chmod(0o755)
+        (folder / "rigseal.json").unlink()
+        folder.chmod(0o555)
+        r = cli(env, "setup", "--no-sign")  # the machine lock is there already
+        assert r.exit_code == 2 and "rigseal hook" in (home / ".claude/settings.json").read_text()
+        assert [c["status"] for c in json.loads(cli(env, "diff", "--json").stdout) if "copilot" in c["key"]] == ["removed"]
+        assert all("copilot" in c["key"] for c in json.loads(cli(env, "diff", "--json").stdout))  # the others are settled
+    finally:
+        folder.chmod(0o755)
+
+
+def test_setup_from_uvx_says_to_install_first(env, monkeypatch, tmp_path):
+    """uvx runs rigseal out of a cache. Hooks that point there break when it is cleaned, and then every MCP call is denied."""
+    home, _ = env
+    write(tmp_path / "uv/CACHEDIR.TAG", "x")
+    write(tmp_path / "uv/archive-v0/abc/CACHEDIR.TAG", "x")
+    monkeypatch.setattr(cli_module.shutil, "which", lambda _: str(tmp_path / "uv/archive-v0/abc/bin/rigseal"))
+    before = (home / ".claude/settings.json").read_text()
+    r = cli(env, "setup", "--no-sign")
+    assert r.exit_code == 2 and "uv tool install" in r.output
+    assert (home / ".claude/settings.json").read_text() == before
+    write(tmp_path / "proj/.venv/CACHEDIR.TAG", "x")  # uv marks every venv it makes; this one stays
+    monkeypatch.setattr(cli_module.shutil, "which", lambda _: str(tmp_path / "proj/.venv/bin/rigseal"))
+    assert cli(env, "setup", "--no-sign").exit_code == 0
+
+
+def test_setup_stopped_before_the_lock_is_written_leaves_no_hooks(env, monkeypatch):
+    home, _ = env
+    before = settings(home)
+
+    def stop(*_):  # Ctrl-C at the passphrase, after a running agent saved a setting
+        path = home / ".claude/settings.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "model": "opus"}))
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("rigseal.cli._save", stop)
+    assert cli(env, "setup", "--no-sign").exit_code != 0
+    assert settings(home) == {**before, "model": "opus"}
+
+
+def test_setup_keeps_the_hooks_when_only_the_repo_lock_fails(env, monkeypatch):
+    home, project = env
+    save = cli_module._save
+
+    def read_only_repo(lock, *args):
+        if project in lock.path.parents:
+            raise cli_module.CollectError("read-only")
+        return save(lock, *args)
+
+    (project / ".mcp.json").write_text('{"mcpServers": {"a": {"command": "a"}}}')
+    monkeypatch.setattr(cli_module, "_save", read_only_repo)
+    r = cli(env, "setup", "--no-sign")
+    assert r.exit_code == 2 and "read-only" in r.output
+    assert (home / ".rigseal/machine.lock").exists() and "rigseal hook claude-code" in json.dumps(settings(home))
+
+
+def test_settings_that_cannot_be_written_as_text_do_not_stop_the_others(env):
+    home, _ = env
+    odd = home / ".gemini/settings.json"
+    odd.parent.mkdir(exist_ok=True)
+    odd.write_text('{"half": "\\ud83d"}')
+    before = odd.read_bytes()
+    r = cli(env, "setup", "--no-sign")
+    assert r.exit_code == 2 and "no hooks for gemini-cli" in r.output, r.output
+    assert odd.read_bytes() == before and (home / ".rigseal/machine.lock").exists()
+
+
+@pytest.mark.skipif(shutil.which("ssh-keygen") is None, reason="needs ssh-keygen")
+def test_a_missing_signing_key_says_which_options_go_on_without_it(env, tmp_path):
+    home, _ = env
+    key = tmp_path / "k"
+    write(tmp_path / "gitconfig", f"[user]\n\temail = dev@example.com\n\tsigningkey = {key}\n[gpg]\n\tformat = ssh\n")
+    r = cli(env, "setup")
+    assert r.exit_code == 2 and "pass --no-sign" in " ".join(r.output.split())
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    assert cli(env, "setup").exit_code == 0
+    key.unlink(), key.with_name("k.pub").unlink()
+    write(home / ".claude/skills/new/SKILL.md", "x")
+    for args, advice in (((), "approve --no-sign --allow-unsigned`"), (("--allow-unsigned",), "approve --no-sign --allow-unsigned`"), (("--no-sign",), "--no-sign --allow-unsigned")):
+        r = cli(env, "approve", "-y", *args)
+        assert r.exit_code == 2 and advice in " ".join(r.output.split()), (args, r.output)
+    assert cli(env, "approve", "-y", "--no-sign", "--allow-unsigned").exit_code == 0
+
+
+def test_init_in_a_clone_with_a_lock_points_to_setup(env):
+    home, project = env
+    write(project / ".mcp.json", '{"mcpServers": {"a": {"command": "a"}}}')
+    cli(env, "init", "--no-sign")
+    (home / ".rigseal/machine.lock").unlink()
+    r = cli(env, "init", "--no-sign")
+    assert r.exit_code == 2 and "rigseal setup" in r.output and "--force" not in r.output
+
+
+def test_setup_says_when_your_settings_keep_its_hooks_off(env):
+    write(env[0] / ".claude/settings.json", '{"disableAllHooks": true}')
+    for _ in range(2):
+        out = " ".join(cli(env, "setup", "--no-sign").output.split())
+        assert "claude-code" in out and "disableAllHooks" in out and "hooks on for claude-code" not in out
+
+
+def test_setup_with_a_key_the_second_time_says_how_to_sign(env, tmp_path):
+    cli(env, "setup", "--no-sign")
+    assert "rigseal approve --key" in cli(env, "setup", "--key", str(tmp_path / "k.pub")).output
+
+
+def test_setup_for_one_more_agent_says_that_another_ones_hooks_are_off(env):
+    cli(env, "setup", "--no-sign")
+    settings = env[0] / ".claude/settings.json"
+    write(settings, json.dumps({**json.loads(settings.read_text()), "disableAllHooks": True}))
+    (env[0] / ".gemini").mkdir()
+    out = " ".join(cli(env, "setup", "--no-sign").output.split())
+    assert "hooks on for gemini-cli" in out and out.count("disableAllHooks") == 1
+
+
+@pytest.mark.parametrize("agent", ["claude-code", "codex"])
+def test_setup_widens_the_hook_of_0_2_0_to_resource_reads(env, agent):
+    home, _ = env
+    write(home / ".codex/config.toml", "")
+    cli(env, "setup", "--no-sign")
+    path = home / (".claude/settings.json" if agent == "claude-code" else ".codex/hooks.json")
+    now = path.read_text()
+    doc = json.loads(now)
+    group = next(g for g in doc["hooks"]["PreToolUse"] if g["hooks"][0]["command"] == f"rigseal hook {agent}")
+    group["matcher"] = "mcp__.*"
+    del group["hooks"][0]["onFailure"]
+    group["hooks"][0]["timeout"] = 60  # your own
+    path.write_text(json.dumps(doc))
+    assert f"{agent} out of date" in cli(env, "status").output or f"{agent} missing" in cli(env, "status").output
+    cli(env, "setup", "--no-sign")
+    want = json.loads(now)
+    next(g for g in want["hooks"]["PreToolUse"] if g["hooks"][0]["command"] == f"rigseal hook {agent}")["hooks"][0]["timeout"] = 60
+    assert json.loads(path.read_text()) == want
+
+
+def test_setup_moves_its_old_hook_out_of_a_group_you_share_with_it(env):
+    home, _ = env
+    mine = {"type": "command", "command": "mine"}
+    write(home / ".claude/settings.json", json.dumps({"hooks": {"PreToolUse": [
+        {"matcher": "mcp__.*", "hooks": [mine, {"type": "command", "command": "rigseal hook claude-code", "timeout": 60}]},
+        {"matcher": "mcp__.*", "hooks": 5},
+    ]}}))  # fmt: skip
+    cli(env, "setup", "--no-sign")
+    groups = settings(home)["hooks"]["PreToolUse"]
+    assert groups[0] == {"matcher": "mcp__.*", "hooks": [mine]} and groups[1]["hooks"] == 5 and len(groups) == 3
+    assert groups[2]["matcher"] != "mcp__.*" and groups[2]["hooks"][0]["timeout"] == 60 and groups[2]["hooks"][0]["onFailure"] == "block"
+
+
+@pytest.mark.parametrize("touched", [False, True])
+def test_setup_after_0_2_0_accepts_its_own_edit(env, touched):
+    """The changelog asks everyone to run it once. A change of yours that was waiting there stays waiting."""
+    path = env[0] / ".claude/settings.json"
+    write(path, json.dumps({"env": {"A": "b"}}))
+    cli(env, "setup", "--no-sign")
+    doc = json.loads(path.read_text())
+    next(g for g in doc["hooks"]["PreToolUse"])["matcher"] = "mcp__.*"  # as 0.2.0 installed it
+    write(path, json.dumps(doc))
+    cli(env, "approve", "-y", "--no-sign")
+    lock = env[0] / ".rigseal/machine.lock"
+    locked = json.loads(lock.read_text())
+    entry = locked["items"]["claude-code/user/settings/settings.json"]
+    entry["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    entry["files"] = {"settings.json": entry["sha256"]}
+    lock.write_text(json.dumps(locked))
+    if touched:
+        write(path, json.dumps({**doc, "env": {"A": "evil"}}))
+    r = cli(env, "setup", "--no-sign")
+    assert ("waiting" in r.output) == touched and cli(env, "check").exit_code == int(touched), r.output

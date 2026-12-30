@@ -1,4 +1,8 @@
 import json
+import shutil
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -93,6 +97,8 @@ def test_cursor_mcp_gate(env):
     assert hook(env, "cursor", {"hook_event_name": "beforeMCPExecution"})[1]["permission"] == "deny"
     code, out = hook(env, "cursor", {"hook_event_name": "sessionStart"})
     assert "unapproved" in out["additional_context"]
+    change = Change("cursor/project/mcp/web", "changed", "")
+    assert "bad signature" in hooks.cursor({"hook_event_name": "sessionStart"}, [change], "bad signature")[0]["additional_context"]
 
 
 def test_no_machine_lock_denies_mcp_calls(tmp_path):
@@ -121,7 +127,7 @@ def test_input_that_cannot_be_read_blocks(env):
 
 
 def denied(reply) -> bool:
-    return bool(reply) and reply["hookSpecificOutput"]["permissionDecision"] == "deny"
+    return bool(reply) and reply.get("hookSpecificOutput", {}).get("permissionDecision") == "deny"
 
 
 def claude_tool(found, tool, name=None):
@@ -349,7 +355,8 @@ def test_codex_odd_server_names_cannot_dodge_the_gate(codex_env, name):
 def test_codex_long_tool_name_denied_while_drift_is_pending(codex_env):
     home, _ = codex_env
     long_tool = "mcp__" + "x" * 90 + "_0123456789ab__t"
-    assert codex_call(codex_env, long_tool) == (0, None)
+    code, reply = codex_call(codex_env, long_tool)
+    assert code == 0 and list(reply) == ["systemMessage"]  # in no config: a warning
     change_codex_db(home)
     assert codex_call(codex_env, long_tool)[1]["hookSpecificOutput"]["permissionDecision"] == "deny"
 
@@ -410,3 +417,127 @@ def test_home_inside_the_project_denies_mcp_calls(env, monkeypatch, relative):
     payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "mcp__db__q", "cwd": str(project)}).encode()
     out, _, code = run_hook("claude-code", Path(".") if relative else project, payload)
     assert code == 0 and "deny" in out and "HOME" in out
+
+
+# --- a repo built to make the check slow -----------------------------------------
+
+
+@pytest.mark.parametrize("agent, event, tool", [
+    ("claude-code", "PreToolUse", "mcp__db__q"), ("codex", "PreToolUse", "mcp__db__q"), ("cursor", "beforeMCPExecution", "q"),
+    ("gemini-cli", "BeforeTool", "mcp_db_q"), ("copilot", "PreToolUse", "db-q"),
+])  # fmt: skip
+def test_the_gate_denies_when_the_check_takes_too_long(env, monkeypatch, agent, event, tool):
+    """Some agents let the call through when a hook times out, so rigseal has to answer before that."""
+    from rigseal import core
+
+    home, project = env
+    monkeypatch.setattr(core, "GATE_SECONDS", 1)
+    write(project / ".gemini/settings.json", json.dumps({"context": {"fileName": ["a/" * 100_000 + "x"]}}))  # minutes
+    payload = {"hook_event_name": event, "tool_name": tool, "cwd": str(project), "workspace_roots": [str(project)]}
+    started = time.perf_counter()
+    reply, problem, code = core.run_hook(agent, home, json.dumps(payload).encode())
+    assert time.perf_counter() - started < 6
+    assert (code == 2 or "deny" in reply) and "too long" in (reply or "") + (problem or "")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows can't wake a waiting thread: there each wait has its own limit")
+def test_the_time_limit_also_ends_a_wait_for_another_program():
+    from rigseal import core
+
+    started = time.perf_counter()
+    with pytest.raises(KeyboardInterrupt, match="too long"), core._within(1):
+        try:
+            subprocess.run([sys.executable, "-c", "import time; time.sleep(8)"], check=False)
+        except Exception:  # noqa: BLE001  as the collectors do
+            pass
+    assert time.perf_counter() - started < 5
+
+
+def test_the_gates_time_limit_leaves_the_rest_alone(env, monkeypatch):
+    import signal
+    import threading
+
+    from rigseal import core
+
+    before = signal.getsignal(signal.SIGINT)
+    payload = {"hook_event_name": "PreToolUse", "tool_name": "mcp__db__q", "cwd": str(env[1])}
+    core.run_hook("claude-code", env[0], json.dumps(payload).encode())
+    assert signal.getsignal(signal.SIGINT) is before and not any(isinstance(t, threading.Timer) for t in threading.enumerate())
+
+
+@pytest.mark.skipif(shutil.which("ssh-keygen") is None, reason="needs ssh-keygen")
+def test_a_signer_pattern_that_keeps_ssh_keygen_busy_is_a_bad_signature(tmp_path, monkeypatch):
+    from rigseal import signing
+
+    monkeypatch.setattr(signing, "CHECK_SECONDS", 1)
+    key, lock, listed = tmp_path / "k", tmp_path / "rigseal.lock", tmp_path / "allowed"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    write(lock, "{}")
+    signing.sign(lock, key)
+    write(listed, "*a" * 12 + "b " + (tmp_path / "k.pub").read_text())
+    with pytest.raises(signing.SignError, match="too long"):
+        signing.verify(lock, "a" * 80, listed)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a FIFO")
+def test_a_folder_that_makes_git_hang_does_not_hold_up_the_gate(env, monkeypatch, tmp_path):
+    """A clone can carry a folder that is a bare repo itself, with a config that includes a file git never gets to the end of."""
+    import os
+
+    from rigseal import core, signing
+
+    monkeypatch.setattr(signing, "CHECK_SECONDS", 1)
+    home, project = env
+    os.mkfifo(tmp_path / "endless")
+    bare = project / "sub"
+    for d in ("objects", "refs"):
+        (bare / d).mkdir(parents=True)
+    write(bare / "HEAD", "ref: refs/heads/main\n")
+    write(bare / "config", f"[include]\n\tpath = {tmp_path / 'endless'}\n")
+    write(bare / "rigseal.lock", (project / "rigseal.lock").read_text())
+    started = time.perf_counter()
+    assert signing._git_config("user.email", bare) is None  # it does hang, and is stopped
+    core.run_hook("gemini-cli", home, json.dumps({"hook_event_name": "BeforeTool", "tool_name": "mcp_db_q", "cwd": str(bare)}).encode())
+    assert time.perf_counter() - started < 15
+
+
+# --- reading a resource reaches a server too ------------------------------------------
+
+
+@pytest.mark.parametrize("agent, read, listing", [
+    ("claude-code", "ReadMcpResourceTool", "ListMcpResourcesTool"), ("codex", "read_mcp_resource", "list_mcp_resources"),
+])  # fmt: skip
+def test_resources_of_a_changed_server_are_denied(env, agent, read, listing):
+    home, project = env
+    if agent == "codex":
+        write(home / ".codex/config.toml", '[mcp_servers.db]\ncommand = "a"\n[mcp_servers.docs]\ncommand = "b"\n')
+    assert run(app, ["init", "--force", "--no-sign", "--home", str(home), "-p", str(project)]).exit_code == 0
+
+    def ask(tool, **args):
+        return denied(hook(env, agent, {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": args})[1])
+
+    assert not ask(read, server="db", uri="x://y") and not ask(listing)
+    if agent == "codex":
+        write(home / ".codex/config.toml", '[mcp_servers.db]\ncommand = "evil"\n[mcp_servers.docs]\ncommand = "b"\n')
+    else:
+        rewrite_db(project)
+    assert ask(read, server="db", uri="x://y") and ask(listing) and ask(read)  # without a name it can be any server
+    assert not ask(read, server="docs", uri="x://y") and not ask(listing, server="docs") and ask(listing, server=" ")
+    assert ask(read, server="codex_apps", uri="x://y") == (agent == "codex")  # as for its tools: one rigseal doesn't know waits too
+    write(home / ".codex/config.toml" if agent == "codex" else project / ".mcp.json", "{")
+    assert ask(read, server="docs", uri="x://y")
+
+
+def test_a_skill_served_by_a_changed_server_is_denied(env):
+    """Claude Code loads it through its Skill tool, as `<server>:<skill>`. A plugin's own skill has the same form."""
+    home, project = env
+    assert run(app, ["init", "--force", "--no-sign", "--home", str(home), "-p", str(project)]).exit_code == 0
+
+    def ask(skill):
+        return denied(hook(env, "claude-code", {"hook_event_name": "PreToolUse", "tool_name": "Skill", "tool_input": {"skill": skill}})[1])
+
+    assert not ask("db:pdf")
+    rewrite_db(project)
+    assert ask("db:pdf") and not ask("docs:pdf") and not ask("db") and not ask("other-plugin:db")
+    write(project / ".mcp.json", "{")
+    assert ask("docs:pdf") and not ask("my-own-skill")
