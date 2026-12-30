@@ -1,6 +1,8 @@
 """Scripts that MCP servers, hooks and settings run are tracked: reported when they change, never a reason to deny."""
 
 import json
+import os
+import random
 import subprocess
 from pathlib import Path
 
@@ -408,3 +410,44 @@ def test_a_server_that_starts_in_this_machines_project_folder(env):
     write(env[1] / "x.js", "x")
     servers(env, a={"command": "node", "args": ["x.js"], "cwd": str(env[1])})
     assert scripts(env) == {"claude-code/local/x.js"}
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        """bash -c '"$CLAUDE_PROJECT_DIR"/hooks/x.sh || true'""",
+        """"$CLAUDE_PROJECT_DIR"/hooks/x.sh # don't block""",
+        """# Don't remove\n"$CLAUDE_PROJECT_DIR"/hooks/x.sh""",
+    ],
+)
+def test_a_quote_right_after_the_project_variable(env, command):
+    write(env[1] / "hooks/x.sh", "x")
+    write(env[1] / ".claude/settings.json", {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": command}]}]}})
+    assert scripts(env) == {"claude-code/project/hooks/x.sh"}
+
+
+def test_the_shared_scripts_are_the_same_wherever_the_project_lies(tmp_path):
+    """Random servers and hooks, written on one machine and read in a project of another name in another place."""
+    home, here, there = tmp_path / "home", tmp_path / "home/me/app", tmp_path / "ci/build"
+    home.mkdir()
+    for project in (here, there):
+        for name in ("x.sh", "tools/x.sh", "tools/mcp/x.sh"):
+            write(project / name, "x")
+    rng = random.Random(7)
+    starts = ["", "./", "$X/", "${CLAUDE_PROJECT_DIR}/", '"$CLAUDE_PROJECT_DIR"/', "$(git rev-parse --show-toplevel)/", f"{here}/", "~/me/app/", "$HOME/me/app/"]
+    folder = lambda: rng.choice(starts) + rng.choice(["", "tools", "tools/mcp", "mcp"])  # noqa: E731
+    script = lambda: rng.choice(starts) + rng.choice(["x.sh", "tools/x.sh", "mcp/x.sh"])  # noqa: E731
+    seen = set()
+    for _ in range(int(os.environ.get("RIGSEAL_TREES", "60"))):
+        cwd = {"cwd": folder()} if rng.random() < 0.5 else {}
+        line = rng.choice([script(), f"cd {folder()} && {script()}", f"bash -c '{script()}'", f"uv --directory {folder()} run {script()}"])
+        config = {"mcpServers": {"a": {"command": "uv", "args": ["--directory", folder(), "run", script()], **cwd}}}
+        hooks = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": line, **cwd}]}]}}
+        found = []
+        for project in (here, there):
+            write(project / ".mcp.json", config)
+            write(project / ".claude/settings.json", hooks)
+            found.append({s for s in scripts((home, project)) if "/project/" in s})
+        assert found[0] == found[1], (config, hooks)
+        seen |= found[0]
+    assert len(seen) == 3
