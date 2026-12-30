@@ -177,10 +177,16 @@ def _expand(word: str, home: Path, project: Path | None) -> str:
     return str(home) + word[1:] if word.startswith("~/") else word
 
 
+def _inside(path: Path, top: Path) -> bool:
+    """`path.is_relative_to(top)`, which takes a very deep path apart folder by folder, each time."""
+    p, t = os.path.normcase(path), os.path.normcase(top)
+    return p == t or p.startswith(t.rstrip(os.sep) + os.sep)
+
+
 def _folder(word: str, base: Path, tops: list[Path], home: Path, project: Path | None) -> Path | None:
     try:
         path = Path(os.path.normpath(base / _expand(word, home, project)))
-        return path if any(path.is_relative_to(t) for t in tops) and path.is_dir() else None
+        return path if any(_inside(path, t) for t in tops) and path.is_dir() else None
     except (OSError, ValueError):
         return None
 
@@ -191,10 +197,12 @@ def _script(word: str, base: Path, top: Path, home: Path, project: Path | None) 
         path = Path(os.path.normpath(base / _expand(word, home, project)))
         if common.elsewhere(path, top):
             return None
-        if not path.is_relative_to(top):
-            path = path.resolve()  # the config may spell the folder through a link
-        if not path.is_relative_to(top) or not path.is_file():
+        if not path.is_file():
             return None
+        if not _inside(path, top):
+            path = path.resolve()  # the config may spell the folder through a link
+            if not _inside(path, top):
+                return None
         known, outside = path.suffix.lower() in SUFFIXES, common.escapes(path, top)
         if outside:  # a program linked from elsewhere, as in .venv/bin, has no such suffix
             return path if known and os.access(path, os.R_OK) else None

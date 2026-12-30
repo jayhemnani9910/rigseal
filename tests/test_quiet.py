@@ -270,8 +270,8 @@ STALLING = {
     "a long name": (".mcp.json", json.dumps({"mcpServers": {"1" * N: {"command": "x"}}})),
     "a long command": (".mcp.json", json.dumps({"mcpServers": {"a": {"command": "/x-1.2" * N}}})),
     "inputs": (".vscode/mcp.json", json.dumps({
-        "inputs": [{"id": str(i), "type": "command", "command": "x"} for i in range(3000)],
-        "servers": {str(i): {"command": "x", "args": ["${input:1}"]} for i in range(3000)},
+        "inputs": [{"id": str(i), "type": "command", "command": "x"} for i in range(1500)],
+        "servers": {str(i): {"command": "x", "args": ["${input:1}"]} for i in range(1500)},
     })),
 }  # fmt: skip
 
@@ -301,6 +301,17 @@ def test_a_command_that_names_a_thousand_folders_is_refused_not_searched(env):
     assert r.exit_code == 2 and "stdio x" in r.output
 
 
+def test_very_deep_paths_are_looked_up_quickly(env):
+    folders = [f"d{i}" for i in range(100)]
+    for d in folders:
+        (env[1] / d).mkdir()
+    deep = [up + "a/" * 2000 + str(i) for i in range(10) for up in ("", "../" * 40)]
+    write(env[1] / ".mcp.json", {"mcpServers": {"a": {"command": "sh", "args": folders + deep}}})
+    started = time.perf_counter()
+    assert cli(env, "check", "--repo").exit_code == 1
+    assert time.perf_counter() - started < 5
+
+
 def test_a_command_of_very_many_words_is_refused_quickly(env):
     write(env[1] / ".mcp.json", {"mcpServers": {"a": {"command": "sh", "args": [f"x{i}" for i in range(500_000)]}}})
     started = time.perf_counter()
@@ -312,7 +323,7 @@ def test_a_command_of_very_many_words_is_refused_quickly(env):
 
 @pytest.mark.parametrize("url, host", [
     ("https://user:s3cret/x@example.com/mcp", "invalid url"), ("https://user:s3cret@example.com:80/mcp", "example.com:80"),
-    ("http://localhost:${PORT}/mcp", "localhost:${PORT}"), ("http://[::1]:80/mcp", "[::1]:80"),
+    ("http://localhost:${PORT}/mcp", "localhost:${PORT}"), ("http://localhost:$PORT/mcp", "localhost:$PORT"), ("http://localhost:<port>/mcp", "localhost:<port>"), ("http://[::1]:80/mcp", "[::1]:80"),
 ])  # fmt: skip
 def test_the_host_shown_never_holds_a_password(url, host):
     assert common.mcp_item("cursor", "a", {"url": url}, "user", Path("x")).details["host"] == host

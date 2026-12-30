@@ -173,7 +173,7 @@ def mcp_item(agent: str, name: str, cfg: object, scope: str, where: Path) -> Ite
             try:
                 parsed = urlparse(str(url))
                 details["host"] = parsed.netloc.rpartition("@")[2]  # never the user:password part
-                if "${" not in details["host"]:
+                if "@" in parsed.path + parsed.query + parsed.fragment:
                     _ = parsed.port  # raises when a / in the password cut the address short, so that part of it stands here
             except ValueError:
                 details["host"] = "invalid url"
