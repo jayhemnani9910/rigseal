@@ -295,3 +295,69 @@ def test_devins_name_for_the_project_folder(env):
     write(env[1] / "scripts/guard.sh", "x")
     write(env[1] / ".devin/hooks.v1.json", {"Stop": [{"hooks": [{"type": "command", "command": '"$DEVIN_PROJECT_DIR"/scripts/guard.sh'}]}]})
     assert scripts(env) == {"devin/project/scripts/guard.sh"}
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        """bash -c 'node "$CLAUDE_PROJECT_DIR/hooks/x.js"'""",
+        """sh -lc 'node "$(git rev-parse --show-toplevel)/hooks/x.js"'""",
+        """root=$(git rev-parse --show-toplevel); node "$root/hooks/x.js\"""",
+        """f="$(git rev-parse --show-toplevel)/hooks/x.js"; [ ! -f "$f" ] || node "$f\"""",
+        """cd "$(git rev-parse --show-toplevel)" && node ./hooks/x.js""",
+        "node $(pwd)/hooks/x.js",
+        "node `git rev-parse --show-toplevel`/hooks/x.js",
+        "node $env:CLAUDE_PROJECT_DIR/hooks/x.js",
+        "node $GEMINI_CWD/hooks/x.js",
+        "uv --directory=hooks run x.js",
+        "echo it's fine; node 'hooks/x.js'",
+        "echo \"$(node hooks/x.js)\"",
+        "node -e \"require('./hooks/x.js')\"",
+        "node .\\\\hooks\\\\x.js".replace("\\\\", "\\"),
+    ],
+)
+def test_ways_to_name_a_hook_script(env, command):
+    write(env[1] / "hooks/x.js", "x")
+    write(env[1] / "hooks/y.js", "x")
+    write(env[1] / ".codex/hooks.json", {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": command}]}]}})
+    assert scripts(env) == {"codex/project/hooks/x.js"}
+
+
+@pytest.mark.parametrize("key", ["commandWindows", "command_windows"])
+def test_codex_commands_for_windows(env, key):
+    write(env[1] / "hooks/x.ps1", "x")
+    write(env[1] / ".codex/hooks.json", {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "true", key: "powershell -File hooks\\x.ps1"}]}]}})
+    assert scripts(env) == {"codex/project/hooks/x.ps1"}
+
+
+def test_your_own_hook_with_a_fallback_for_its_folder(env):
+    write(env[0] / ".codex/hooks/x.py", "x")
+    write(env[0] / ".codex/hooks.json", {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": 'python3 "${CODEX_HOME:-$HOME/.codex}/hooks/x.py"'}]}]}})
+    assert scripts(env) == {"codex/user/~/.codex/hooks/x.py"}
+
+
+@pytest.mark.parametrize("server", [{"command": "node", "args": ["{}/srv/x.js"]}, {"command": "node", "args": ["x.js"], "cwd": "{}/srv"}, {"command": "uv", "args": ["--directory", "{}/srv", "run", "x.js"]}])
+def test_a_path_that_only_this_machine_has_is_yours(env, server):
+    """In a clone, a worktree and CI the same config names no file of the project."""
+    _, project = env
+    write(project / "srv/x.js", "x")
+    write(project / "srv/y.js", "x")
+    servers(env, a=json.loads(json.dumps(server).replace("{}", str(project))), b={"command": "node", "args": ["srv/y.js"]})
+    assert scripts(env) == {"claude-code/local/srv/x.js", "claude-code/project/srv/y.js"}
+    servers(env, a=json.loads(json.dumps(server).replace("{}", str(project))), b={"command": "node", "args": ["srv/x.js"]})
+    assert "claude-code/project/srv/x.js" in scripts(env)
+
+
+def test_a_clone_agrees_when_a_config_holds_this_machines_path(env, tmp_path):
+    home, project = env
+    write(project / "srv/x.js", "x")
+    servers(env, a={"command": "node", "args": [f"{project}/srv/x.js"]})
+    cli(env, "init", "--no-sign")
+    write(project / "srv/x.js", "y")
+    assert "local/script/srv/x.js" in cli(env, "check").output
+    write(project / "srv/x.js", "x")
+    git = ["git", "-C", str(project), "-c", "user.name=x", "-c", "user.email=x@x"]
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"], ["clone", "-q", ".", str(tmp_path / "clone")]):
+        subprocess.run([*git, *args], check=True, capture_output=True)
+    r = cli((home, tmp_path / "clone"), "check", "--repo")
+    assert r.exit_code == 0, r.output

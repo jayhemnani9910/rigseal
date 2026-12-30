@@ -1,14 +1,17 @@
 """The local scripts that MCP servers, hooks and other settings run, one item each.
 
 One rule: a word in a command that names a script inside the project (for project config) or inside your home folder (for
-your own config). What the script imports or calls in turn is not followed."""
+your own config). A shell line is not understood, only cut into pieces: a script too many does no harm, one too few would
+change unseen. What the script imports or calls in turn is not followed."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
 from collections.abc import Iterator
+from dataclasses import replace
 from itertools import product
 from pathlib import Path
 
@@ -18,7 +21,7 @@ from rigseal.collectors.gitignore import is_ignored
 from rigseal.model import Item
 
 SUFFIXES = SHELL_SUFFIXES | CODE_SUFFIXES
-COMMAND_KEYS = {"command", "bash", "powershell", "windows", "linux", "osx", "exec", "args"}  # in hooks, over all agents
+COMMAND_KEYS = {"command", "commandWindows", "command_windows", "bash", "powershell", "windows", "linux", "osx", "exec", "args"}  # in hooks, over all agents
 HELPERS = (
     "statusLine", "subagentStatusLine", "fileSuggestion", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh",
     "otelHeadersHelper", "notify",
@@ -27,13 +30,15 @@ PROJECT_VARS = re.compile(
     r"\$\(git rev-parse --show-toplevel[^()]*\)|\$\{workspaceFolder\}|\$(PWD|(CLAUDE|GEMINI|CURSOR|DEVIN)_PROJECT_DIR)\b"
     r"|\$\{(PWD|(CLAUDE|GEMINI|CURSOR|DEVIN)_PROJECT_DIR)(:-[^{}]*)?\}"
 )
+# Any other variable, or command in $() or backticks, in front of a path.
+OTHER_VARS = re.compile(r"(\$env:\w+|\$\w+|\$\{(?!(CLAUDE_PROJECT_DIR|HOME)\})[^{}]*(\{[^{}]*\}[^{}]*)*\}|\$\([^()]*\)|`[^`]*`)(?=[/\\])")
 HOME_VARS = re.compile(r"\$(\{)?HOME(?(1)\}|\b)|\$\{(env:HOME|userHome)\}")
 
 
 def script_items(items: list[Item], home: Path, project: Path | None) -> list[Item]:
     folders = {Path(i.path) for i in items if i.kind in ("skill", "plugin")}  # hashed whole already
     found: dict[tuple[str, str, str], Item] = {}
-    for item in items:
+    for item in (part for item in items for part in _portable(item, project)):
         root = home if item.scope == "user" else project
         if root is None or item.scope not in ("user", "project", "local") or item.kind not in ("mcp", "settings"):
             continue
@@ -52,11 +57,20 @@ def script_items(items: list[Item], home: Path, project: Path | None) -> list[It
                     continue
                 name = ("~/" if top == home else "") + path.relative_to(top).as_posix()
                 key = (item.agent, item.scope, name)
-                if key not in found:
+                if key not in found and not (item.scope == "local" and (item.agent, "project", name) in found and top == project):
                     outside = item.scope == "project" and common.escapes(path, top)
                     make = common.link_item if outside else common.single_file
                     found[key] = make(item.agent, path, item.scope, "script", name)
     return [i for i in found.values() if i.scope != "project" or not (project and is_ignored(Path(i.path), project))]
+
+
+def _portable(item: Item, project: Path | None) -> list[Item]:
+    """A project's config can name a script by a path only this machine has. In a clone, a worktree and CI it names none
+    of the project's files, so what is found through that path is yours: looked for a second time, as `local`."""
+    here = json.dumps(str(project))[1:-1]
+    if item.scope != "project" or item.kind not in ("mcp", "settings") or here not in (text := json.dumps(item.raw, default=str)):
+        return [item]
+    return [replace(item, raw=json.loads(text.replace(here, "/not-on-this-machine"))), replace(item, scope="local")]
 
 
 def _commands(item: Item, root: Path, home: Path, project: Path | None) -> Iterator[tuple[list[str], Path]]:
@@ -113,8 +127,10 @@ def _split(command: str) -> list[str]:
     """The words of a shell line, and of a line quoted inside it (`bash -c "python x.py"`)."""
     # A path that is filled in can have spaces: keep it one word until after the split.
     command = HOME_VARS.sub("${HOME}", PROJECT_VARS.sub("${CLAUDE_PROJECT_DIR}", command))
-    words = _lex(command)
-    return [w for word in words for w in ([word, *_lex(word)] if " " in word else [word])]
+    words = [w for word in _lex(command) for w in ([word, *_lex(word)] if " " in word else [word])]
+    # Every piece between spaces, quotes and signs, too. What an unknown variable holds is taken to be the folder it starts in.
+    pieces = re.split(r"[\s\"'`;|&<>()=,]+", OTHER_VARS.sub(".", command))
+    return [*words, *(p.replace("\\", "/") for p in pieces if p)]
 
 
 def _lex(line: str) -> list[str]:
