@@ -36,7 +36,8 @@ class World:
             git(self.repo, "commit", "-q", "--allow-empty", "-m", "x")
             git(self.repo, "worktree", "add", "-q", str(tmp / "tree"))
             self.repo = tmp / "tree"
-        (self.repo / ".gitignore").write_text(IGNORE)
+        self.private = self.pick.random() < 0.25  # a team that keeps .claude out of git
+        (self.repo / ".gitignore").write_text(IGNORE + ("/.claude/\n" if self.private else ""))
 
     def maybe(self) -> bool:
         return self.pick.random() < 0.5
@@ -63,7 +64,8 @@ class World:
 
     def skill(self, root: Path, name: str, shared: bool) -> None:
         """In place or linked, in your own home or in the repo, with links inside."""
-        junk = self.quiet if shared and name not in OWN else self.loaded
+        mine = name in OWN or (self.private and root == self.repo / ".claude/skills")
+        junk = self.quiet if shared and not mine else self.loaded
         top = self.repo if shared else self.home
         folder = root / name
         if self.maybe() and name not in OWN:

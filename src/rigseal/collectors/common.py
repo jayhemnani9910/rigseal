@@ -212,7 +212,7 @@ def skill_item(agent: str, d: Path, scope: str, kind: str = "skill", within: Pat
 def _deleted(d: Path, project: Path) -> bool:
     """A project's skill that is gone, though its folder stayed: git keeps no empty folders, and leaves what it ignores."""
     names = {p.name.lower() for p in children(d)}
-    if "skill.md" in names or (d.is_symlink() and not names):  # git keeps a link to an empty folder
+    if "skill.md" in names or (d / MANIFEST).is_file() or (d.is_symlink() and not names):  # git keeps a link to an empty folder
         return False
     return is_ignored(d, project) or _empty(hash_tree(d, ignored(d)))
 
