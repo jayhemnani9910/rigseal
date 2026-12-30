@@ -36,7 +36,7 @@ def script_items(items: list[Item], home: Path, project: Path | None) -> list[It
         # In your own config a project variable names another file in every project, so it stays as written.
         here = None if item.scope == "user" else project
         tops = [t for t in ((project, home) if item.scope == "local" else (root,)) if t]
-        for words, base in _commands(item, root, here):
+        for words, base in _commands(item, root, home, here):
             # A command can name the folder it starts in: `cd x && ./y.sh`, `uv --directory x run y.py`.
             bases = [base, *(d for w in words if (d := _folder(w, base, tops, home, here)))]
             for word in words:
@@ -52,16 +52,16 @@ def script_items(items: list[Item], home: Path, project: Path | None) -> list[It
                     outside = item.scope == "project" and common.escapes(path, top)
                     make = common.link_item if outside else common.single_file
                     found[key] = make(item.agent, path, item.scope, "script", name)
-    left_out = ignored(project, [i.path for i in found.values() if i.scope == "project"]) if project else set()
+    left_out = ignored([(project, [i.path]) for i in found.values() if i.scope == "project"]) if project else set()
     return [i for i in found.values() if i.path not in left_out]
 
 
-def _commands(item: Item, root: Path, project: Path | None) -> Iterator[tuple[list[str], Path]]:
+def _commands(item: Item, root: Path, home: Path, project: Path | None) -> Iterator[tuple[list[str], Path]]:
     """(its words, the folder they are relative to) for every command in the item."""
     raw = item.raw if isinstance(item.raw, dict) else {}
     if item.kind == "mcp":
         cwd = raw.get("cwd")
-        base = root / _expand(cwd, root, project) if isinstance(cwd, str) else root
+        base = root / _expand(cwd, home, project) if isinstance(cwd, str) else root
         commands = [list(_strings({k: raw.get(k) for k in ("command", "args")}, True))]
     else:
         base = Path(item.path).parent if item.scope == "user" else root
@@ -126,7 +126,7 @@ def _script(word: str, base: Path, top: Path, home: Path, project: Path | None) 
             return None
         known, outside = path.suffix.lower() in SUFFIXES, common.escapes(path, top)
         if outside:  # a program linked from elsewhere, as in .venv/bin, has no such suffix
-            return path if known else None
+            return path if known and os.access(path, os.R_OK) else None
         with path.open("rb") as f:
             return path if known or f.read(2) == b"#!" else None
     except (OSError, ValueError):  # not a path at all

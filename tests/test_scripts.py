@@ -184,3 +184,30 @@ def test_a_linked_folder_does_not_undo_the_git_ignore_filter(env):
     (project / "lnk").symlink_to("tools")
     servers(env, a={"command": "./lnk/y.sh"}, b={"command": "node", "args": ["dist/out.js"]})
     assert scripts(env) == {"claude-code/project/lnk/y.sh"}
+
+
+def test_a_script_linked_out_of_the_repo_does_not_undo_the_filter(env, tmp_path):
+    _, project = env
+    write(tmp_path / "far/y.sh", "x")
+    (project / "lnk").symlink_to(tmp_path / "far")
+    write(project / ".gitignore", "dist/\n")
+    write(project / "dist/out.js", "x")
+    servers(env, a={"command": "./lnk/y.sh"}, b={"command": "node", "args": ["dist/out.js"]})
+    assert scripts(env) == {"claude-code/project/lnk/y.sh"}
+
+
+def test_my_script_linked_to_a_file_nobody_may_read_is_no_crash(env, tmp_path):
+    write(tmp_path / "far.py", "x")
+    (env[0] / "tool.py").symlink_to(tmp_path / "far.py")
+    write(env[0] / ".claude/settings.json", {"apiKeyHelper": "~/tool.py"})
+    assert scripts(env) == {"claude-code/user/~/tool.py"}
+    (tmp_path / "far.py").chmod(0)
+    assert scripts(env) == set()
+
+
+def test_a_local_servers_cwd_in_my_home(env):
+    home, project = env
+    write(home / "weather/w.py", "x")
+    server = {"command": "python", "args": ["w.py"], "cwd": "~/weather"}
+    write(home / ".claude.json", {"projects": {str(project): {"mcpServers": {"w": server}}}})
+    assert scripts(env) == {"claude-code/local/~/weather/w.py"}

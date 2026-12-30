@@ -240,3 +240,9 @@ def test_setup_repairs_hooks_that_call_a_rigseal_that_is_gone(env, monkeypatch, 
     assert cli(env, "setup", "--no-sign").exit_code == 0
     text = (home / ".claude/settings.json").read_text()
     assert "old/rigseal" not in text and text.count("new/rigseal") == 3 and "claude-code on" in cli(env, "status").output
+
+
+def test_diff_does_not_say_all_is_well_when_an_agent_was_left_out(env):
+    cli(env, "init", "--no-sign")
+    write(env[0] / ".codex/config.toml", "nope = = 1")
+    assert "no other drift" in cli(env, "diff").output

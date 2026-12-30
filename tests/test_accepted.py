@@ -401,3 +401,33 @@ def test_a_skill_git_ignores_as_a_whole_is_still_tracked(skill):
     home, project = skill
     write(project / ".claude/skills/mine/SKILL.md", "changed")
     assert "claude-code/project/skill/mine" in pending(home, project)
+
+
+@pytest.mark.parametrize("how", ["link", "children"])
+def test_a_skill_with_only_ignored_files_is_still_tracked(skill, how):
+    home, project = skill
+    if how == "link":
+        write(project / "shared/s/SKILL.md", "x")
+        (project / ".claude/skills/linked").symlink_to("../../shared/s")
+        rule, edited = "shared/", project / "shared/s/SKILL.md"
+    else:
+        write(project / ".claude/skills/linked/SKILL.md", "x")
+        rule, edited = "/.claude/skills/linked/*", project / ".claude/skills/linked/SKILL.md"
+    write(project / ".gitignore", rule + "\n")
+    cli(home, project, "approve", "--no-sign", "-y")
+    write(edited, "changed")
+    assert "claude-code/project/skill/linked" in pending(home, project)
+
+
+def test_a_submodule_skill_does_not_undo_the_filter_for_the_others(skill, tmp_path):
+    home, project = skill
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "protocol.file.allow=always"]
+    write(tmp_path / "sub/SKILL.md", "x")
+    write(tmp_path / "sub/.gitignore", "*.log\n")
+    for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "x"]):
+        subprocess.run([*git, "-C", str(tmp_path / "sub"), *args], check=True, capture_output=True)
+    subprocess.run([*git, "-C", str(project), "submodule", "add", "-q", str(tmp_path / "sub"), ".claude/skills/sub"], check=True, capture_output=True)
+    cli(home, project, "approve", "--no-sign", "-y")
+    write(project / ".claude/skills/pdf/__pycache__/x.pyc", "x")
+    write(project / ".claude/skills/sub/run.log", "x")
+    assert pending(home, project) == {}
