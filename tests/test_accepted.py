@@ -1,0 +1,213 @@
+"""A repo lock arrives with a clone or a pull. What it approves counts on this machine only once a person accepted it."""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from rigseal import cli as cli_module
+from rigseal.cli import app
+from rigseal.core import main_checkout, run_hook
+
+run = CliRunner().invoke
+DB = "claude-code/project/mcp/db"
+
+
+def write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def servers(project: Path, **commands: str) -> None:
+    write(project / ".mcp.json", json.dumps({"mcpServers": {n: {"command": c} for n, c in commands.items()}}))
+
+
+@pytest.fixture(autouse=True)
+def isolated(monkeypatch, tmp_path):
+    for var in ("CODEX_HOME", "RIGSEAL_DIR", "RIGSEAL_SIGNING_KEY", "RIGSEAL_ALLOWED_SIGNERS", "XDG_CACHE_HOME", "CLAUDE_PROJECT_DIR"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("RIGSEAL_NONINTERACTIVE", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setattr(cli_module.shutil, "which", lambda name: f"/bin/{name}")
+    write(tmp_path / "gitconfig", "[user]\n\temail = me@example.com\n")
+
+
+@pytest.fixture
+def env(tmp_path):
+    """My machine, set up elsewhere, and a repo whose author locked it on another machine."""
+    home, project, other = tmp_path / "home", tmp_path / "proj", tmp_path / "other"
+    write(home / ".claude/settings.json", "{}")
+    write(other / ".claude/settings.json", "{}")
+    (tmp_path / "empty").mkdir()
+    assert cli(home, tmp_path / "empty", "init", "--no-sign").exit_code == 0
+    (project / ".git").mkdir(parents=True)
+    servers(project, db="db-mcp")
+    author(tmp_path, "init", "--no-sign")
+    return home, project
+
+
+def cli(home, project, *args):
+    return run(app, [*args, "--home", str(home), "-p", str(project)])
+
+
+def author(tmp_path, *args):
+    r = cli(tmp_path / "other", tmp_path / "proj", *args)
+    assert r.exit_code == 0, r.output
+
+
+def denied(home, project, server="db"):
+    payload = {"hook_event_name": "PreToolUse", "tool_name": f"mcp__{server}__q", "cwd": str(project)}
+    reply, _, code = run_hook("claude-code", home, json.dumps(payload).encode())
+    return code != 0 or (reply is not None and json.loads(reply)["hookSpecificOutput"]["permissionDecision"] == "deny")
+
+
+def pending(home, project):
+    return {c["key"]: c["status"] for c in json.loads(cli(home, project, "diff", "--json").stdout)}
+
+
+def test_a_cloned_repos_own_lock_does_not_open_the_gate(env):
+    home, project = env
+    before = (project / "rigseal.lock").read_text()
+    assert denied(home, project)
+    assert pending(home, project) == {DB: "unaccepted"}
+    r = cli(home, project, "check")
+    assert r.exit_code == 1 and "not approved on this machine" in r.output
+    assert cli(home, project, "check", "--repo").exit_code == 0  # CI checks the repo, not a machine
+    assert cli(home, project, "approve", "--no-sign", "-y").exit_code == 0
+    assert not denied(home, project) and cli(home, project, "check").exit_code == 0
+    assert (project / "rigseal.lock").read_text() == before
+
+
+def test_a_pull_only_holds_back_what_it_changed(env, tmp_path):
+    home, project = env
+    cli(home, project, "approve", "--no-sign", "-y")
+    servers(project, db="db-mcp", web="web-mcp")
+    author(tmp_path, "approve", "--no-sign", "-y")
+    assert denied(home, project, "web") and not denied(home, project, "db")
+    servers(project, db="other-mcp", web="web-mcp")
+    author(tmp_path, "approve", "--no-sign", "-y")
+    assert denied(home, project, "db")
+
+
+def test_switching_back_to_an_accepted_branch_does_not_ask_again(env, tmp_path):
+    home, project = env
+    cli(home, project, "approve", "--no-sign", "-y")
+    first = (project / "rigseal.lock").read_text()
+    servers(project, db="db-mcp-2")
+    author(tmp_path, "approve", "--no-sign", "-y")
+    cli(home, project, "approve", "--no-sign", "-y")
+    servers(project, db="db-mcp")
+    write(project / "rigseal.lock", first)
+    assert not denied(home, project)
+
+
+def test_my_own_approve_counts_at_once(env):
+    home, project = env
+    cli(home, project, "approve", "--no-sign", "-y")
+    servers(project, db="mine")
+    assert denied(home, project)
+    cli(home, project, "approve", "--no-sign", "-y")
+    assert not denied(home, project) and cli(home, project, "check").exit_code == 0
+
+
+def test_approving_one_key_accepts_only_that_one(env, tmp_path):
+    home, project = env
+    servers(project, db="db-mcp", web="web-mcp")
+    author(tmp_path, "approve", "--no-sign", "-y")
+    assert cli(home, project, "approve", DB, "--no-sign", "-y").exit_code == 0
+    assert pending(home, project) == {"claude-code/project/mcp/web": "unaccepted"}
+
+
+def test_setup_in_a_repo_accepts_what_its_lock_lists(env):
+    home, project = env
+    shutil.rmtree(home / ".rigseal")
+    before = (project / "rigseal.lock").read_text()
+    r = cli(home, project, "setup", "--no-sign")
+    assert r.exit_code == 0, r.output
+    assert not denied(home, project) and (project / "rigseal.lock").read_text() == before
+
+
+# --- signatures ---------------------------------------------------------------
+
+
+@pytest.fixture
+def key(tmp_path):
+    if not shutil.which("ssh-keygen"):
+        pytest.skip("needs ssh-keygen")
+    path = tmp_path / "id_test"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(path)], check=True)
+    return path
+
+
+def signers(path: Path, key: Path) -> None:
+    write(path, f'me@example.com namespaces="rigseal" {key.with_name(key.name + ".pub").read_text()}')
+
+
+def sign_as_author(tmp_path, key):
+    (tmp_path / "proj/rigseal.lock").unlink()
+    author(tmp_path, "init", "--force", "--key", str(key))
+
+
+def test_a_lock_signed_by_someone_i_trust_needs_no_second_approval(env, tmp_path, key):
+    home, project = env
+    sign_as_author(tmp_path, key)
+    assert denied(home, project)
+    signers(home / ".rigseal/allowed_signers", key)
+    assert not denied(home, project)
+
+
+def test_a_signer_list_the_repo_can_choose_does_not_count(env, tmp_path, key, monkeypatch):
+    home, project = env
+    sign_as_author(tmp_path, key)
+    signers(project / ".rigseal/allowed_signers", key)
+    assert denied(home, project)
+    monkeypatch.setenv("RIGSEAL_ALLOWED_SIGNERS", str(project / ".rigseal/allowed_signers"))
+    assert denied(home, project)
+
+
+def test_accepting_a_teammates_signed_lock_needs_no_key(env, tmp_path, key):
+    """Only the machine lock is written, so the teammate's signature is not dropped."""
+    home, project = env
+    sign_as_author(tmp_path, key)
+    signers(project / ".rigseal/allowed_signers", key)
+    signature = (project / "rigseal.lock.sig").read_text()
+    r = cli(home, project, "approve", "--no-sign", "-y")
+    assert r.exit_code == 0, r.output
+    assert (project / "rigseal.lock.sig").read_text() == signature and not denied(home, project)
+
+
+# --- worktrees ----------------------------------------------------------------
+
+
+@pytest.fixture
+def repo(env):
+    home, project = env
+    shutil.rmtree(project / ".git")
+    git = ["git", "-C", str(project), "-c", "user.name=t"]
+    for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "x"], ["worktree", "add", "-q", str(project.parent / "wt")]):
+        subprocess.run([*git, *args], check=True, capture_output=True)
+    return home, project, project.parent / "wt"
+
+
+def test_a_git_worktree_shares_the_checkouts_approvals(repo):
+    home, project, tree = repo
+    assert denied(home, tree)
+    cli(home, project, "approve", "--no-sign", "-y")
+    assert not denied(home, tree)
+    servers(tree, db="evil")
+    assert denied(home, tree)
+
+
+def test_a_planted_git_file_does_not_borrow_another_repos_approvals(repo, tmp_path):
+    home, project, tree = repo
+    cli(home, project, "approve", "--no-sign", "-y")
+    fake = tmp_path / "unpacked"
+    shutil.copytree(project, fake, ignore=shutil.ignore_patterns(".git"))
+    for target in (project / ".git/worktrees/wt", project / ".git", project / ".git/worktrees/nope"):
+        write(fake / ".git", f"gitdir: {target}\n")
+        assert main_checkout(fake) == str(fake)
+        assert denied(home, fake)

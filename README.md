@@ -78,7 +78,9 @@ uv tool uninstall rigseal
 
 ## On a team
 
-Commit `rigseal.lock`. If rigseal signs it for you, also commit `rigseal.lock.sig` and a `.rigseal/allowed_signers` file that lists the team's keys ([format](docs/reference.md#signing)). This fails any PR that changes agent config without approving it:
+Commit `rigseal.lock`. If rigseal signs it for you, also commit `rigseal.lock.sig` and a `.rigseal/allowed_signers` file that lists the team's keys ([format](docs/reference.md#signing)). When a pull brings in items a teammate approved, rigseal asks you to approve them once too. It doesn't ask for locks signed by a key in your own `~/.rigseal/allowed_signers`.
+
+This fails any PR that changes agent config without approving it:
 
 ```yaml
 on: pull_request
@@ -98,7 +100,7 @@ jobs:
 - rigseal only reads files. It never runs an MCP server and never prints secret values.
 - The scan rules are a helper. On a public benchmark they catch [2.7% of malicious skills](docs/eval.md). The lock is the product.
 - Approvals are only as safe as a signing key your agent can't use. See the [threat model](docs/threat-model.md).
-- A repo you clone can bring its own `rigseal.lock`, and rigseal takes it as approved. Run `rigseal scan` in a clone you don't know yet.
+- A repo you clone can bring its own `rigseal.lock`. Its MCP servers stay blocked until you run `rigseal approve` once on your machine.
 - rigseal pins what the config says. It does not hash the script a local MCP server runs, or every file an agent can load ([what is not read yet](docs/reference.md#not-read-yet)).
 - claude.ai connectors live on your account, not on disk, so rigseal can't see them.
 

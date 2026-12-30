@@ -52,6 +52,22 @@ def project_root(start: Path, home: Path) -> Path:
     return start
 
 
+def main_checkout(project: Path) -> str:
+    """The folder that names this repo in the machine lock: a git worktree counts as the checkout it was made from, so
+    a new worktree doesn't ask again. The checkout has to list the worktree itself, since a folder that arrived as an
+    archive can hold a `.git` file that points anywhere."""
+    link = project / ".git"
+    try:
+        if link.is_file() and link.stat().st_size < 4096 and (text := link.read_text()).startswith("gitdir:"):
+            entry = (project / text.removeprefix("gitdir:").strip()).resolve()
+            listed = Path((entry / "gitdir").read_text().strip())
+            if entry.parent.name == "worktrees" and entry.parents[1].name == ".git" and (entry / listed).resolve() == link.resolve():
+                return str(entry.parents[2])
+    except (OSError, ValueError):
+        pass
+    return str(project)
+
+
 def resolve_paths(home: Path, project: Path | None) -> tuple[Path, Path | None]:
     """Resolve paths. Without --project, the project is the repo around the current folder, as it is for the hooks.
     The project is None when it is the home folder itself, so user config isn't counted twice."""
@@ -73,6 +89,10 @@ class Ctx:
     def project_key(self) -> str:
         return str(self.project) if self.project else ""
 
+    @property
+    def repo_key(self) -> str:
+        return main_checkout(self.project) if self.project else ""
+
 
 def load_ctx(home: Path, project: Path | None, errors: dict[str, str] | None = None, files: bool = True) -> Ctx:
     home, proj = resolve_paths(home, project)
@@ -93,7 +113,32 @@ def changes(ctx: Ctx, repo_only: bool) -> list[lk.Change]:
             raise NotSetUp(f"no machine lock at {lk.machine_lock_path(ctx.home)}. Run `rigseal setup` first.")
         result += lk.diff_entries(ctx.machine.items, ctx.current.machine, "machine")
         result += lk.diff_entries(ctx.machine.projects.get(ctx.project_key, {}), ctx.current.local, "machine")
+        result = _with_unaccepted(ctx, result)
     return result
+
+
+def _with_unaccepted(ctx: Ctx, found: list[lk.Change]) -> list[lk.Change]:
+    """A repo lock arrives with a clone or a pull, so what it approves counts here only once a person accepted it on
+    this machine, or when someone in the machine's own signer list signed it."""
+    changed = {c.key for c in found if c.status != "outdated"}
+    in_lock = {k: e for k, e in ctx.current.repo.items() if k not in changed}
+    new = lk.unaccepted(ctx.machine.accepted.get(ctx.repo_key, {}), in_lock) if ctx.machine else []
+    if not new or _signed_by_trusted(ctx):
+        return found
+    keys = {c.key for c in new}
+    return [c for c in found if c.key not in keys] + new
+
+
+def _signed_by_trusted(ctx: Ctx) -> bool:
+    """Only ~/.rigseal/allowed_signers counts: a repo can set env for hooks, $RIGSEAL_ALLOWED_SIGNERS included."""
+    signers = lk.rigseal_dir(ctx.home) / "allowed_signers"
+    if ctx.repo is None or not ctx.repo.signed_by or not signers.is_file() or lock_problems(ctx, ctx.repo, False):
+        return False
+    try:
+        signing.verify(ctx.repo.path, ctx.repo.signed_by, signers)
+    except SignError:
+        return False
+    return True
 
 
 def drift(ctx: Ctx) -> tuple[list[lk.Change], str | None]:

@@ -34,6 +34,7 @@ from rigseal.core import (
     signature_problems,
 )
 from rigseal.core import changes as _changes
+from rigseal.hooks import STATUS
 from rigseal.model import CollectError, Finding, Item
 from rigseal.signing import SignError
 
@@ -127,9 +128,9 @@ def finding_line(f: Finding) -> str:
 
 
 def print_changes(found: list[lk.Change], findings: dict[str, list[Finding]], all_files: bool = False) -> None:
-    marks = {"added": "[green]+[/green]", "removed": "[red]-[/red]", "changed": "[yellow]~[/yellow]", "outdated": "[yellow]~[/yellow]"}
+    marks = {"added": "[green]+[/green]", "removed": "[red]-[/red]", "changed": "[yellow]~[/yellow]", "outdated": "[yellow]~[/yellow]", "unaccepted": "[yellow]?[/yellow]"}
     for c in found:
-        out.print(f"{marks[c.status]} {safe(c.key)}  [dim]({c.lock} lock, {c.status})[/dim]")
+        out.print(f"{marks[c.status]} {safe(c.key)}  [dim]({STATUS.get(c.status) or f'{c.lock} lock, {c.status}'})[/dim]")
         for f in findings.get(c.key, []):
             out.print(f"    {finding_line(f)}")
         if c.status == "outdated":
@@ -306,27 +307,29 @@ def _save(lock: lk.Lock, key: Path | None, signer: str) -> str:
     return f"wrote and signed {safe(lock.path)}{also}"
 
 
-def _approve(ctx: Ctx, keys: set[str] | None, key: Path | None) -> list[str]:
-    who, when = signing.identity(ctx.project), lk.now()
-    notes = []
+def _approved(ctx: Ctx, keys: set[str] | None, who: str) -> list[lk.Lock]:
+    """The locks as they are once `keys` (all if None) are approved. Only those that change."""
+    when, out = lk.now(), []
     if ctx.project and (ctx.repo or ctx.current.repo):
         old = ctx.repo or lk.Lock(lk.repo_lock_path(ctx.project))
         new_items = lk.apply(old.items, ctx.current.repo, keys, who, when)
         if new_items != old.items:  # nothing of this project approved: leave the repo without a lock
-            notes.append(_save(lk.Lock(old.path, new_items), key, who))
+            out.append(lk.Lock(old.path, new_items, signed_by=old.signed_by))
 
     old_m = ctx.machine or lk.Lock(lk.machine_lock_path(ctx.home))
     new_m = lk.apply(old_m.items, ctx.current.machine, keys, who, when)
-    projects = dict(old_m.projects)
+    projects, accepted = dict(old_m.projects), dict(old_m.accepted)
     if ctx.project:
+        if mine := lk.accept(accepted.get(ctx.repo_key, {}), ctx.current.repo, keys):
+            accepted[ctx.repo_key] = mine
         entries = lk.apply(projects.get(ctx.project_key, {}), ctx.current.local, keys, who, when)
         if entries:
             projects[ctx.project_key] = entries
         else:
             projects.pop(ctx.project_key, None)
-    if ctx.machine is None or new_m != old_m.items or projects != old_m.projects:
-        notes.append(_save(lk.Lock(old_m.path, new_m, projects), key, who))
-    return notes
+    if ctx.machine is None or (new_m, projects, accepted) != (old_m.items, old_m.projects, old_m.accepted):
+        out.append(lk.Lock(old_m.path, new_m, projects, old_m.signed_by, accepted))
+    return out
 
 
 def _interactive() -> bool:
@@ -361,7 +364,9 @@ def _own_signer(ctx: Ctx, key: Path | None, no_sign: bool) -> str | None:
 
 def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: bool, allow_unsigned: bool) -> None:
     sign_key = None if no_sign else signing.signing_key(key, ctx.project)
-    signed = [lock for lock in (ctx.repo, ctx.machine) if lock and lock.signed_by]
+    who = signing.identity(ctx.project)
+    todo = _approved(ctx, keys, who)
+    signed = [lock for lock in todo if lock.signed_by]
     if sign_key is None and signed and not allow_unsigned:
         raise _fail(
             f"{signed[0].path} is signed; approving without a key would drop the signature. "
@@ -369,8 +374,8 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
         )
     signer = _own_signer(ctx, key, no_sign)
     try:
-        for note in _approve(ctx, keys, sign_key):
-            out.print(note)
+        for lock in todo:
+            out.print(_save(lock, sign_key, who))
     except (SignError, CollectError) as e:
         raise _fail(str(e)) from e
     if signer:  # only once the signing worked: a list with no signed lock behind it would fail every later check
@@ -468,8 +473,11 @@ def setup(
         return
 
     ctx = load(home, project)  # the settings just changed, and the lock must include the new hooks
-    # A repo lock that already exists belongs to the repo's reviewers. Only the machine lock is new.
-    keys = (set(ctx.current.machine) | set(ctx.current.local)) if ctx.repo else None
+    keys = None
+    if ctx.repo:  # it belongs to the repo's reviewers, so it stays as it is: accept what it lists, leave the rest pending
+        distrust(ctx)
+        keys = set(ctx.current.machine) | set(ctx.current.local)
+        keys |= set(ctx.current.repo) - {c.key for c in changes(ctx, repo_only=True)}
     _run_approve(ctx, keys, key, no_sign, allow_unsigned=True)
 
 

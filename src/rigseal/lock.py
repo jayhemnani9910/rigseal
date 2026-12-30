@@ -3,7 +3,8 @@
 Two locks:
 - repo lock (`rigseal.lock` in the project): project-scope items, paths relative to the project. Committed.
 - machine lock (`$RIGSEAL_DIR/machine.lock`, default `~/.rigseal`): user, plugin and system items, plus
-  local-scope items grouped per project. Never committed.
+  local-scope items grouped per project, and which entries of each repo lock were accepted on this machine.
+  Never committed.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from rigseal import __version__
-from rigseal.model import CollectError, Item
+from rigseal.model import CollectError, Item, hash_json
 
 LOCK_VERSION = 0
 REPO_LOCK_NAME = "rigseal.lock"
@@ -102,6 +103,8 @@ class Lock:
     items: dict[str, dict] = field(default_factory=dict)
     projects: dict[str, dict[str, dict]] = field(default_factory=dict)  # machine lock only
     signed_by: str | None = None
+    # Machine lock only: repo -> item key -> digests of the repo lock entries accepted here, newest last.
+    accepted: dict[str, dict[str, list[str]]] = field(default_factory=dict)
 
     @property
     def sig_path(self) -> Path:
@@ -114,6 +117,8 @@ class Lock:
         doc["items"] = dict(sorted(self.items.items()))
         if self.projects:
             doc["projects"] = {p: dict(sorted(v.items())) for p, v in sorted(self.projects.items()) if v}
+        if self.accepted:
+            doc["repoLocks"] = {p: dict(sorted(v.items())) for p, v in sorted(self.accepted.items())}
         return json.dumps(doc, indent=2, sort_keys=False) + "\n"
 
     def write(self, sign: Callable[[Path], Path] | None = None) -> None:
@@ -155,11 +160,19 @@ def read_lock(path: Path, repo: bool = False) -> Lock | None:
         raise CollectError(f"{path}: not a rigseal v{LOCK_VERSION} lockfile")
     items, projects, signed_by = doc.get("items") or {}, doc.get("projects") or {}, doc.get("signedBy")
     valid = _valid_entries(items) and isinstance(projects, dict) and all(_valid_entries(p) for p in projects.values())
-    if not valid or not isinstance(signed_by, str | None):
+    accepted = doc.get("repoLocks") or {}
+    if not valid or not _valid_accepted(accepted) or not isinstance(signed_by, str | None):
         raise CollectError(f"{path}: malformed lockfile entries")
-    if repo and (projects or any(key.split("/")[1] != "project" for key in items)):
+    if repo and (projects or accepted or any(key.split("/")[1] != "project" for key in items)):
         raise CollectError(f"{path}: a repo lock can only hold project-level entries")
-    return Lock(path, items, projects, signed_by)
+    return Lock(path, items, projects, signed_by, accepted)
+
+
+def _valid_accepted(accepted: object) -> bool:
+    return isinstance(accepted, dict) and all(
+        isinstance(keys, dict) and all(isinstance(d, list) and all(isinstance(x, str) for x in d) for d in keys.values())
+        for keys in accepted.values()
+    )
 
 
 def _valid_entries(entries: object) -> bool:
@@ -194,7 +207,7 @@ def _valid_capability(name: str, value: object) -> bool:
 @dataclass
 class Change:
     key: str
-    status: str  # added | removed | changed | outdated
+    status: str  # added | removed | changed | outdated | unaccepted
     lock: str  # repo | machine
     files_added: list[str] = field(default_factory=list)
     files_removed: list[str] = field(default_factory=list)
@@ -219,6 +232,32 @@ def _facts(entry: dict) -> dict:
 def same_item(old: dict, new: dict) -> bool:
     """Same bytes and same outside facts: approving one approved the other."""
     return old["sha256"] == new["sha256"] and _facts(old) == _facts(new)
+
+
+KEEP_ACCEPTED = 10  # per item: switching between branches must not ask again for what was accepted before
+
+
+def accept_digest(entry: dict) -> str:
+    return hash_json([entry["sha256"], _facts(entry)])
+
+
+def accept(accepted: dict[str, list[str]], current: dict[str, dict], keys: set[str] | None) -> dict[str, list[str]]:
+    """Remember the current state of `keys` (all if None) as accepted on this machine."""
+    out = dict(accepted)
+    for key, e in current.items():
+        if keys is None or key in keys:
+            digest = accept_digest(e)
+            if digest not in out.get(key, []):
+                out[key] = [*out.get(key, []), digest][-KEEP_ACCEPTED:]
+    return out
+
+
+def unaccepted(accepted: dict[str, list[str]], current: dict[str, dict]) -> list[Change]:
+    return [
+        Change(key, "unaccepted", "machine", files_added=sorted(e["files"]), sha256=e["sha256"])
+        for key, e in sorted(current.items())
+        if accept_digest(e) not in accepted.get(key, [])
+    ]
 
 
 def _same_record(old: dict, new: dict) -> bool:

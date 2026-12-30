@@ -238,4 +238,6 @@ def r1_mcp_drift(key: str, kind: str, status: str) -> Finding | None:
     """R1: any MCP config change that wasn't approved."""
     if kind != "mcp" or status == "outdated":  # outdated: the server is the approved one
         return None
+    if status == "unaccepted":
+        return Finding("R1", "high", key, "MCP server is in the repo's lock but was never approved on this machine")
     return Finding("R1", "high", key, f"MCP server {status} since last approve")

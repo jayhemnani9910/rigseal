@@ -16,6 +16,9 @@ Response = tuple[dict | None, int]
 FIX = "Run `rigseal diff` to see it and `rigseal approve` to accept it."
 
 
+STATUS = {"unaccepted": "in the repo's lock, not approved on this machine"}
+
+
 def _parts(key: str) -> tuple[str, str, str, str]:
     """agent, scope, kind, name. A key in another form (a hand-made lock) gives empty parts, not an error."""
     agent, scope, kind, name = (key.split("/", 3) + ["", "", ""])[:4]
@@ -54,7 +57,7 @@ def drifted_servers(found: list[Change], agent: str) -> dict[str, Change]:
 
 
 def summary(found: list[Change], limit: int = 5) -> str:
-    keys = [f'"{show(c.key)}" ({c.status})' for c in found[:limit]]
+    keys = [f'"{show(c.key)}" ({STATUS.get(c.status, c.status)})' for c in found[:limit]]
     more = f" and {len(found) - limit} more" if len(found) > limit else ""
     return f"{len(found)} unapproved change(s) in the agent setup: {', '.join(keys)}{more}"
 
@@ -67,6 +70,8 @@ def _covers(item_path: str | None, file_path: str) -> bool:
 
 
 def _deny_text(c: Change) -> str:
+    if c.status == "unaccepted":
+        return f'rigseal: MCP server "{show(_parts(c.key)[3])}" came with this repo\'s rigseal.lock and was never approved on this machine ("{show(c.key)}"). {FIX}'
     return f'rigseal: MCP server "{show(_parts(c.key)[3])}" was {c.status} since the last approve ("{show(c.key)}"). {FIX}'
 
 

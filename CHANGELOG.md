@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A `rigseal.lock` that comes with a clone or a pull no longer counts as approved by itself. The machine lock remembers which entries you accepted; new or changed ones are pending, and their MCP servers denied, until you run `rigseal approve`. Locks signed by a key in `~/.rigseal/allowed_signers` are accepted without asking. **After upgrading, run `rigseal approve` once in each repo that has a `rigseal.lock`.**
+- `approve` no longer asks for a signing key when only the machine lock changes and the signed lock is the repo's.
 - Upgrading rigseal no longer makes the hooks report or deny items whose files did not change. Drift is the file hash plus the facts it doesn't cover (a link target, enabled, version).
 - `check` fails when a lock describes an item wrongly: right hash, but made-up or outdated capabilities, details or file list (`outdated`). A pull request could use that to look harmless. `rigseal approve` writes the entry again.
 

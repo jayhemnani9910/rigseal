@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from rigseal import __version__
+from rigseal.hooks import STATUS
 from rigseal.lock import Change, item_key
 from rigseal.model import Finding, Item
 
@@ -71,7 +72,7 @@ def report(
             {
                 "ruleId": "DRIFT",
                 "level": "error",
-                "message": {"text": f"{c.key} {c.status} since last approve ({c.lock} lock)" + (f": {detail}" if detail else "")},
+                "message": {"text": f"{c.key} {STATUS.get(c.status, f'{c.status} since last approve')} ({c.lock} lock)" + (f": {detail}" if detail else "")},
                 "locations": [_location(_uri(paths.get(c.key, c.key), None, project))],
                 "properties": {"item": c.key, "status": c.status},
             }

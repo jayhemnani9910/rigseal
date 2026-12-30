@@ -7,7 +7,7 @@ v0 may still change before 1.0.
 | File | Holds | Paths | Commit it? |
 |---|---|---|---|
 | `rigseal.lock` (project root) | items with scope `project` | relative to the project | yes, review it in PRs |
-| `~/.rigseal/machine.lock` (or `$RIGSEAL_DIR/machine.lock`) | scopes `user`, `plugin`, `system`; scope `local` grouped under `projects` | `~/`-relative | no |
+| `~/.rigseal/machine.lock` (or `$RIGSEAL_DIR/machine.lock`) | scopes `user`, `plugin`, `system`; scope `local` grouped under `projects`; accepted repo lock entries under `repoLocks` | `~/`-relative | no |
 
 A missing `rigseal.lock` counts as empty, so in a fresh clone every project-level MCP server, skill or hook shows up as `added`.
 
@@ -45,6 +45,7 @@ A missing `rigseal.lock` counts as empty, so in a fresh clone every project-leve
 - **`details.capabilities`** (skills, commands, agents, rules, plugins): `shell`, `network`, `hosts` (from code and code blocks, not prose links), `sensitive_paths`, `hidden_chars` (per file), `allowed_tools`. Only present keys are written. `diff` prints changes here as `+ host x`, `- shell`, and so on.
 - **`path`** is informational and is not compared.
 - `projects` appears only in the machine lock. A repo lock holds project-scope entries and nothing else; one that holds more is refused.
+- `repoLocks` appears only in the machine lock: for each repo, item key -> digests (hash plus outside facts) of the entries accepted on this machine, the last 10 per item, so switching branches doesn't ask again. A git worktree counts as the checkout it was made from.
 - A repo lock has to be a plain file, not a link, and at most 64 MB.
 
 ## Drift
@@ -55,6 +56,7 @@ A missing `rigseal.lock` counts as empty, so in a fresh clone every project-leve
 | `removed` | in the lock, gone from the inventory |
 | `changed` | `sha256` differs, or a fact in `details` that the hash doesn't cover; the change lists files added, removed and changed, and detail keys changed |
 | `outdated` | the item is as approved, but the `details` or `files` in the lock are not what rigseal reads from it now. An older rigseal wrote the entry, or someone edited it to look harmless. `check` fails and `diff` shows it; the hooks and `watch` ignore it |
+| `unaccepted` | the item matches `rigseal.lock`, but nobody accepted that entry on this machine. `approve` accepts it and leaves the repo lock as it is. Not shown when the lock is signed by a key in `~/.rigseal/allowed_signers`, or with `check --repo` |
 
 `rigseal approve` accepts drift. Approving an unchanged item keeps its original `approvedBy`/`approvedAt`.
 
