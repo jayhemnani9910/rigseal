@@ -1,6 +1,7 @@
 """Skills, rules, commands and instruction files in the places the agents load them from."""
 
 import json
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -403,8 +404,10 @@ def test_the_gate_agrees_with_check_in_a_sparse_checkout(sparse):
 def test_a_refused_lock_gets_nothing_in_through_a_sparse_checkout(sparse):
     edit_lock(sparse[1], lambda doc: doc.update(signedBy="someone@example.com"))
     assert "packages/api" not in cli(sparse, "diff").output.replace("\n", "")
-    cli(sparse, "approve", "-y", "--no-sign", "--allow-unsigned")
-    assert API not in (sparse[1] / "rigseal.lock").read_text()
+    lock, machine = sparse[1] / "rigseal.lock", sparse[0] / ".rigseal/machine.lock"
+    before = lock.read_text(), machine.read_text()
+    r = cli(sparse, "approve", "-y", "--no-sign", "--allow-unsigned")
+    assert r.exit_code == 2 and (lock.read_text(), machine.read_text()) == before
 
 
 @pytest.mark.parametrize("details", [None, "gone"])
@@ -444,10 +447,55 @@ def test_linked_skills_in_a_sparse_checkout(env, linked):
     assert (repo / "rigseal.lock").read_text() == lock
 
 
-def test_what_an_untrusted_lock_loses_in_a_sparse_checkout_is_named(sparse):
+def test_what_an_untrusted_lock_would_lose_is_named_and_kept(sparse):
+    lock = sparse[1] / "rigseal.lock"
     edit_lock(sparse[1], lambda doc: doc.update(signedBy="someone@example.com"))
-    out = " ".join(cli(sparse, "approve", "-y", "--no-sign", "--allow-unsigned").output.split())
-    assert "was not trusted" in out and API in out.replace(" ", "")
+    for command in (["approve", "-y"], ["init", "--force"]):
+        before = lock.read_text()
+        r = cli(sparse, *command, "--no-sign", "--allow-unsigned")
+        assert r.exit_code == 2 and API in "".join(r.output.split()) and lock.read_text() == before, command
+
+
+@pytest.mark.parametrize("command", [["approve", "-y"], ["init", "--force"]])
+def test_a_lock_written_anew_never_loses_what_cannot_be_read(env, command):
+    home, repo = env
+    write(repo / ".cursor/mcp.json", {"mcpServers": {"db": {"command": "node"}}})
+    write(home / ".cursor/mcp.json", {"mcpServers": {"mine": {"command": "node"}}})
+    cli(env, "init", "--no-sign")
+    locks = repo / "rigseal.lock", home / ".rigseal/machine.lock"
+    for lock in locks:
+        write(lock, {**json.loads(lock.read_text()), "signedBy": "someone@example.com"})
+    before = [lock.read_text() for lock in locks]
+    write(repo / ".cursor/mcp.json", "{")
+    for top in env:
+        write(top / ".claude/skills/new/SKILL.md", "x")
+    r = cli(env, *command, "--no-sign", "--allow-unsigned")
+    assert r.exit_code == 2 and "cursor/project/mcp/db" in "".join(r.output.split())
+    assert [lock.read_text() for lock in locks] == before
+
+
+def test_the_git_commands_in_messages_work_from_a_subfolder(sparse, monkeypatch):
+    _, repo = sparse
+    git(repo, "sparse-checkout", "disable")
+    write(repo / ".rigseal/allowed_signers", "me@example.com ssh-ed25519 AAAA\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "x")
+    monkeypatch.chdir(repo / "packages/web")
+
+    def advised(n):
+        text = " ".join(cli(sparse, "check", "--repo").output.split())
+        return shlex.split(text.split("`")[1 + 2 * n])
+
+    signers = repo / ".rigseal/allowed_signers"
+    signers.unlink()
+    subprocess.run(advised(0), check=True)
+    assert signers.is_file()
+    git(repo, "sparse-checkout", "set", "--cone", "packages/web")
+    subprocess.run(advised(0), check=True)
+    assert signers.is_file()
+    git(repo, "sparse-checkout", "set", "--cone", "packages/web")
+    subprocess.run(advised(1), check=True)
+    assert "signers" not in cli(sparse, "check", "--repo").output
 
 
 def test_a_signer_list_that_is_not_on_this_disk(sparse):

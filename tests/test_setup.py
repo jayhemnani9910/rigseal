@@ -495,3 +495,15 @@ def test_init_in_a_clone_with_a_lock_points_to_setup(env):
     (home / ".rigseal/machine.lock").unlink()
     r = cli(env, "init", "--no-sign")
     assert r.exit_code == 2 and "rigseal setup" in r.output and "--force" not in r.output
+
+
+def test_setup_says_when_your_settings_keep_its_hooks_off(env):
+    write(env[0] / ".claude/settings.json", '{"disableAllHooks": true}')
+    for _ in range(2):
+        out = " ".join(cli(env, "setup", "--no-sign").output.split())
+        assert "claude-code" in out and "disableAllHooks" in out and "hooks on for claude-code" not in out
+
+
+def test_setup_with_a_key_the_second_time_says_how_to_sign(env, tmp_path):
+    cli(env, "setup", "--no-sign")
+    assert "rigseal approve --key" in cli(env, "setup", "--key", str(tmp_path / "k.pub")).output

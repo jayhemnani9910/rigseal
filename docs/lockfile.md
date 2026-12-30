@@ -69,7 +69,7 @@ A missing `rigseal.lock` counts as empty, so in a fresh clone every project-leve
 ssh-keygen -Y sign -n rigseal -f <key> rigseal.lock   # writes rigseal.lock.sig
 ```
 
-- Key: `--key`, then `$RIGSEAL_SIGNING_KEY`, then git `user.signingkey` when `gpg.format=ssh`. With no key, a new lock is written unsigned. A signed one is not replaced unless you pass `--allow-unsigned`.
+- Key: `--key`, then `$RIGSEAL_SIGNING_KEY`, then git `user.signingkey` when `gpg.format=ssh`. With no key, a new lock is written unsigned. A signed one is not replaced unless you pass `--allow-unsigned`, and in a repo with `.rigseal/allowed_signers` not even then.
 - `signedBy` is the signer's git `user.email`.
 - `check` verifies against an allowed signers file (same format as git's): `.rigseal/allowed_signers` in the project for the repo lock, `~/.rigseal/allowed_signers` for the machine lock, else git's `gpg.ssh.allowedSignersFile` (for the repo lock only with `--require-signature`, where it counts as a list from outside the repo). The repo lock must also pass the list you name with `--allowed-signers` or `$RIGSEAL_ALLOWED_SIGNERS`, and with `--require-signature` a list from outside the repo (one of those, `~/.rigseal/allowed_signers`, or git's). With no list to check against, a repo lock's signature must still match the file; a signed machine lock fails. A list that is in the repo but not on disk, as in a sparse checkout, fails `check` too.
 - A lock with `signedBy` but no `.sig` fails `check`, so a deleted signature is caught. Use `--require-signature` in CI so an unsigned lock fails too. It also fails when the only signer list is inside the repo.

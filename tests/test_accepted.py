@@ -389,8 +389,9 @@ def test_setup_says_when_it_can_not_trust_the_lock(env):
     assert denied(home, project)
 
 
-def test_the_merge_advice_works_when_only_the_signature_conflicts(env, tmp_path, key):
+def test_the_merge_advice_works_when_only_the_signature_conflicts(env, tmp_path, key, monkeypatch):
     home, project = env
+    monkeypatch.chdir(project)
     git = ["git", "-C", str(project), "-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false"]
 
     def run(*args, ok=True):
@@ -886,3 +887,27 @@ def test_a_merge_conflict_in_the_signature_says_what_to_do(env, key):
     sig.write_text(f"<<<<<<< HEAD\n{text}=======\n{text}>>>>>>> other\n")
     out = " ".join(cli(home, project, "check").output.split())
     assert "merge conflict" in out and "rigseal approve" in out
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_dropping_your_own_signature_says_what_happens_to_the_teams(env, tmp_path, key, listed):
+    home, project = env
+    signers(project / ".rigseal/allowed_signers", key) if listed else None
+    cli(home, project, "approve", "-y", "--key", str(key))
+    team = project / "rigseal.lock.sig"
+    assert team.is_file()
+    servers(project, db="db-mcp2")
+    out = " ".join(cli(home, project, "approve", "-y", "--no-sign").output.split())
+    assert "machine.lock" in out and ("rigseal.lock" in out) == (not listed)
+    r = cli(home, project, "approve", "-y", "--no-sign", "--allow-unsigned")
+    assert team.is_file() == listed  # a team that lists its signers never gets an unsigned lock
+    assert (r.exit_code, "Ask someone who signs" in r.output) == ((2, True) if listed else (0, False))
+
+
+def test_a_broken_signed_lock_is_only_to_be_restored(env, key):
+    home, project = env
+    write(project / "rigseal.lock", "{")
+    assert "take it away" in cli(home, project, "check").output
+    write(project / "rigseal.lock.sig", "x")
+    out = cli(home, project, "check").output
+    assert "Restore" in out and "take it away" not in out

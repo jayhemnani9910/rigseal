@@ -4,10 +4,15 @@ Kept free of typer and rich, so a hook (run before every MCP call) starts fast."
 
 from __future__ import annotations
 
+import _thread
 import json
 import os
 import re
+import signal
 import sys
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -134,7 +139,9 @@ def load_ctx(home: Path, project: Path | None, errors: dict[str, str] | None = N
         if absent and is_sparse(proj):
             ctx.left_out = absent
         if files and not (proj / SIGNERS).exists() and tracked(proj, SIGNERS):
-            ctx.no_signers = f"{SIGNERS} is in the repo but not on this disk, so who signed can't be checked. In a sparse checkout: `git sparse-checkout add .rigseal`. To give it up: `git rm {SIGNERS}`"
+            git, sparse = lk.git_in(proj), is_sparse(proj)
+            back = f"In a sparse checkout: `{git} sparse-checkout add .rigseal`" if sparse else f"To get it back: `{git} restore {SIGNERS}`"
+            ctx.no_signers = f"{SIGNERS} is in the repo but not on this disk, so who signed can't be checked. {back}. To give it up: `{git} rm {'--sparse ' if sparse else ''}{SIGNERS}`"
     return ctx
 
 
@@ -242,7 +249,7 @@ def lock_problems(ctx: Ctx, lock: lk.Lock, require: bool, allowed: Path | None =
     if sig.is_symlink() or (sig.exists() and (not sig.is_file() or sig.stat().st_size > MAX_SIG_BYTES)):
         return [f"{sig} is not a signature file"]
     if sig.exists() and b"<<<<<<< " in sig.read_bytes():
-        return [f"{sig} has merge conflicts. Merge the config files first, then take one whole side of the lock: `git checkout HEAD -- {lock.path.name} {sig.name}`, run `rigseal approve`, and commit both"]
+        return [f"{sig} has merge conflicts. Merge the config files first, then take one whole side of the lock: `{lk.git_in(lock.path.parent)} checkout HEAD -- {lock.path.name} {sig.name}`, run `rigseal approve`, and commit both"]
     if not sig.exists():
         if lock.signed_by:
             return [f"{lock.path} says it is signed by {lock.signed_by} but {lock.sig_path.name} is missing. Commit it too, or run `rigseal approve` with a signing key"]
@@ -326,6 +333,28 @@ def planted_lock_dir(home: Path, where: Path) -> str | None:
     return None
 
 
+GATE_SECONDS = 20  # the hooks are installed with 30, and some agents let the call through once that has passed
+
+
+@contextmanager
+def _within(seconds: float) -> Iterator[None]:
+    """Stop what runs inside after so many seconds, with an exception that no `except Exception` on the way swallows."""
+
+    def stop(*_: object) -> None:
+        raise KeyboardInterrupt(f"the check took too long (over {seconds} seconds), so it was stopped")
+
+    before = signal.signal(signal.SIGINT, stop)
+    timer = threading.Timer(seconds, _thread.interrupt_main)
+    timer.daemon = True
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.cancel()
+        timer.join()
+        signal.signal(signal.SIGINT, before)
+
+
 def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None, int]:
     """Answer one agent hook from its raw stdin. Returns (stdout, stderr, exit code). Never raises: a failed check
     must not open the gate."""
@@ -345,20 +374,22 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
         if planted := next((p for f in folders if (p := planted_lock_dir(home, f))), None):
             raise CollectError(planted)  # don't read a lock the repo may have written: it can be huge or hostile
         found, paths, notes, no_lock = [], {}, [], False
-        for top in dict.fromkeys(project_root(f, home) if f.is_dir() else home for f in folders):
-            ctx = load_ctx(home, top, errors, files=not gate)
-            no_lock = no_lock or ctx.machine is None  # the lock this check read, not one written since
-            here, problem = drift(ctx)
-            found += [c for c in here if c.key not in {f.key for f in found}]
-            paths |= {k: v for k, v in item_paths(ctx).items() if k not in paths}
-            notes.append(problem)
+        with _within(GATE_SECONDS) if gate else nullcontext():
+            for top in dict.fromkeys(project_root(f, home) if f.is_dir() else home for f in folders):
+                ctx = load_ctx(home, top, errors, files=not gate)
+                no_lock = no_lock or ctx.machine is None  # the lock this check read, not one written since
+                here, problem = drift(ctx)
+                known = {f.key for f in found}
+                found += [c for c in here if c.key not in known]
+                paths |= {k: v for k, v in item_paths(ctx).items() if k not in paths}
+                notes.append(problem)
         note = "; ".join(dict.fromkeys(filter(None, notes))) or None
         if gate:  # no file was hashed, so only what the configs say about MCP servers means anything
             found = [c for c in found if c.key.split("/", 3)[2:3] == ["mcp"]]
         if errors:
             note = " ".join(filter(None, [note, f"rigseal could not read the config of: {', '.join(sorted(errors))}."]))
         broken = next((errors[a] for a in hooks.LOADS.get(agent, (agent,)) if a in errors), None)
-    except Exception as e:  # noqa: BLE001  never crash the agent, and never let a failed check open the MCP gate
+    except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001  never crash the agent, and never let a failed check open the MCP gate
         found, note, paths, broken = [], f"rigseal could not check the agent setup: {e}", {}, str(e) or type(e).__name__
         no_lock = False  # broken already denies
     try:

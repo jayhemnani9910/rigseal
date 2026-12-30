@@ -47,11 +47,16 @@ def inline_key(cwd: Path | None = None) -> bool:
     return _git_config("gpg.format", cwd) == "ssh" and (_git_config("user.signingkey", cwd) or "").startswith(INLINE)
 
 
+CHECK_SECONDS = 5  # takes milliseconds, but a repo's signer list can hold a pattern that ssh-keygen never gets through
+
+
 def _ssh_keygen(args: list[str], **kwargs) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(["ssh-keygen", *args], capture_output=True, encoding="utf-8", errors="replace", check=False, **kwargs)
     except OSError as e:
         raise SignError(f"cannot run ssh-keygen: {e}") from e
+    except subprocess.TimeoutExpired as e:
+        raise SignError("checking the signature took too long, so it does not count") from e
 
 
 def sign(path: Path, key: Path) -> Path:
@@ -82,7 +87,7 @@ def verify(path: Path, signer: str, allowed_signers: Path) -> None:
     if not allowed_signers.is_file():
         raise SignError(f"no allowed signers file at {allowed_signers}")
     with path.open("rb") as data:
-        out = _ssh_keygen(["-Y", "verify", "-f", str(allowed_signers), "-I", signer, "-n", NAMESPACE, "-s", str(sig)], stdin=data)
+        out = _ssh_keygen(["-Y", "verify", "-f", str(allowed_signers), "-I", signer, "-n", NAMESPACE, "-s", str(sig)], stdin=data, timeout=CHECK_SECONDS)
     if out.returncode != 0:
         intact(path)  # says so if the file itself is not what was signed
         why = " ".join(out.stderr.split())  # such as a key that expired or is listed for another namespace
@@ -92,7 +97,7 @@ def verify(path: Path, signer: str, allowed_signers: Path) -> None:
 def intact(path: Path) -> None:
     """Raise SignError unless <path>.sig is a signature over this very file, whoever made it."""
     with path.open("rb") as data:
-        out = _ssh_keygen(["-Y", "check-novalidate", "-n", NAMESPACE, "-s", str(path.with_name(path.name + ".sig"))], stdin=data)
+        out = _ssh_keygen(["-Y", "check-novalidate", "-n", NAMESPACE, "-s", str(path.with_name(path.name + ".sig"))], stdin=data, timeout=CHECK_SECONDS)
     if out.returncode != 0:
         raise SignError(f"bad signature on {path}: {' '.join((out.stderr.strip() or out.stdout).split())}. After a merge, run `rigseal approve` to sign it again")
 

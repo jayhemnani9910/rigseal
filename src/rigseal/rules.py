@@ -62,8 +62,8 @@ def _mcp_parts(item: Item) -> tuple[str, list[str]] | None:
             cmd, *args = shlex.split(cmd)
         except ValueError:
             cmd, *args = cmd.split()
+    rest = deque(args)
     while _base(cmd) == "env":  # `env A=b npx pkg` runs npx
-        rest = deque(args)
         while rest and (rest[0].startswith("-") or "=" in rest[0]):
             flag = rest.popleft()
             if flag in ("-S", "--split-string") and rest:
@@ -72,9 +72,10 @@ def _mcp_parts(item: Item) -> tuple[str, list[str]] | None:
                 rest.popleft()
         if not rest:
             break
-        cmd, *args = rest
-    if _base(cmd) == "cmd" and (rest := _after_cmd(args)):
-        cmd, *args = rest
+        cmd = rest.popleft()
+    args = list(rest)
+    if _base(cmd) == "cmd" and (after := _after_cmd(args)):
+        cmd, *args = after
     return cmd, args
 
 
