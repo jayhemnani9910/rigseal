@@ -287,7 +287,7 @@ def diff(
     if found:
         print_changes(found, findings, all_files)
     else:
-        out.print("no drift")
+        out.print("no other drift" if ctx.unreadable else "no drift")
 
 
 def _findings_json(findings: dict[str, list[Finding]], key: str) -> dict:
@@ -358,7 +358,7 @@ def _approved(ctx: Ctx, keys: set[str] | None, who: str, keep: Set[str] = frozen
     new_m = lk.apply(old_m.items, ctx.current.machine, keys, who, when)
     projects, accepted = dict(old_m.projects), dict(old_m.accepted)
     if ctx.project:
-        if mine := lk.accept(accepted.get(ctx.repo_key, {}), ctx.current.repo, keys):
+        if mine := lk.accept(accepted.get(ctx.repo_key, {}), {**ctx.current.repo, **ctx.current.local}, keys):
             accepted[ctx.repo_key] = mine
         entries = lk.apply(projects.get(ctx.project_key, {}), ctx.current.local, keys, who, when)
         if entries:
@@ -510,6 +510,8 @@ def setup(
         if skipped:
             raise typer.Exit(2)
         out.print("already set up. `rigseal status` shows where things stand.")
+        if waiting := len(drift(ctx)[0]):
+            out.print(f"{waiting} change(s) are waiting: look with `rigseal diff`, accept with `rigseal approve`.")
         return
     if fresh:
         _own_signer(ctx, key, no_sign)  # a signing key that can't be read stops here, before any file changes
@@ -519,6 +521,10 @@ def setup(
         out.print(f"{verb} {target.agent} hooks in {safe(target.path)}: {', '.join(events)}")
     if fresh:
         out.print(f"lock the {len(ctx.items)} items your agents load today")
+        if brought := [i for i in ctx.items if i.kind == "mcp" and i.scope == "project"]:
+            out.print("which allows this project's MCP servers:")
+            for i in brought:
+                out.print(f"    {safe(lk.item_key(i))}  {safe(_notes(i.kind, i.details))}")
         high = [f for f in rules.scan(ctx.items) if f.severity == "high"]
         if high:  # locking approves them, so show them before asking
             out.print(f"[yellow]{len(high)} high finding(s) in what would be locked:[/yellow]")

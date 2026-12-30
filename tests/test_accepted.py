@@ -343,3 +343,61 @@ def test_a_merge_conflict_on_the_first_line_says_what_to_do(env):
     lock = project / "rigseal.lock"
     write(lock, "<<<<<<< HEAD\n" + lock.read_text())
     assert "merge conflicts" in cli(home, project, "check").output
+
+
+def test_after_a_pull_i_see_what_changed_since_i_approved_it(env, tmp_path):
+    home, project = env
+    write(project / ".claude/skills/s/SKILL.md", "one")
+    author(tmp_path, "approve", "-y", "--no-sign")
+    cli(home, project, "approve", "-y", "--no-sign")
+    servers(project, db="db-mcp2")
+    write(project / ".claude/skills/s/SKILL.md", "two")
+    author(tmp_path, "approve", "-y", "--no-sign")
+    r = cli(home, project, "diff")
+    assert "command: db-mcp -> db-mcp2" in r.output and "changed: SKILL.md" in r.output and "never approved" not in r.output
+    assert denied(home, project) and pending(home, project)[DB] == "changed"
+    cli(home, project, "approve", "-y", "--no-sign")
+    assert not denied(home, project) and pending(home, project) == {}
+
+
+def test_setup_names_the_servers_a_clone_brings(env):
+    home, project = env
+    shutil.rmtree(home / ".rigseal")
+    r = cli(home, project, "setup", "--no-sign")
+    assert DB in r.output and "stdio db-mcp" in r.output
+
+
+def test_setup_in_a_second_repo_says_what_waits(env):
+    home, project = env
+    assert cli(home, project, "setup", "--no-sign").exit_code == 0
+    r = cli(home, project, "setup", "--no-sign")
+    assert "already set up" in r.output and "rigseal approve" in r.output
+
+
+# --- files git ignores ----------------------------------------------------------
+
+
+@pytest.fixture
+def skill(repo):
+    home, project, _ = repo
+    write(project / ".gitignore", "__pycache__/\n/.claude/skills/mine/\n")
+    write(project / ".claude/skills/pdf/x.py", "x")
+    write(project / ".claude/skills/mine/SKILL.md", "x")
+    subprocess.run(["git", "-C", str(project), "add", ".gitignore", ".claude/skills/pdf"], check=True)
+    cli(home, project, "approve", "--no-sign", "-y")
+    return home, project
+
+
+def test_running_a_skill_is_not_drift(skill):
+    """A clone and CI don't have the files git ignores, so in the repo's lock they could never match."""
+    home, project = skill
+    write(project / ".claude/skills/pdf/__pycache__/x.pyc", "x")
+    assert pending(home, project) == {}
+    subprocess.run(["git", "-C", str(project), "add", "-f", ".claude/skills/pdf/__pycache__/x.pyc"], check=True)
+    assert "claude-code/project/skill/pdf" in pending(home, project)  # committed all the same: everybody gets it
+
+
+def test_a_skill_git_ignores_as_a_whole_is_still_tracked(skill):
+    home, project = skill
+    write(project / ".claude/skills/mine/SKILL.md", "changed")
+    assert "claude-code/project/skill/mine" in pending(home, project)

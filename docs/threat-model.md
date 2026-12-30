@@ -39,7 +39,7 @@ A passphrase on the key file helps only until the agent sees you type it, or rea
 ## What rigseal does not do
 
 - It does not stop a changed MCP server from starting. Agents start their MCP servers when a session opens, and no hook can block that, so a changed `command` has already run by the time rigseal denies its first tool call. To catch it before it runs, run `rigseal check` before you start the agent.
-- It does not follow all the code an MCP server runs. A local script named in its command is hashed, but not what that script imports, a compiled program, a file git ignores, or a package `npx` or `uvx` fetches. A changed script or plugin shows as drift, but calls to its server are not denied: the server started before the check could run.
+- It does not follow all the code an MCP server runs. A local script named in its command is hashed, but not what that script imports, a compiled program, a file git ignores (in a project's skill folder too), or a package `npx` or `uvx` fetches. A changed script or plugin shows as drift, but calls to its server are not denied: the server started before the check could run.
 - It does not read every file an agent can load. The list is in [reference.md](reference.md#not-read-yet).
 - It does not see claude.ai connectors (Gmail, Drive and others): they are set up on your account, not on disk.
 - It does not stop an attacker who already has your user and a usable signing key. Nothing on the same machine can; that needs approvals somewhere the agent can't reach (option 3).

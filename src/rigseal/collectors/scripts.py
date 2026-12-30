@@ -8,18 +8,21 @@ from __future__ import annotations
 import os
 import re
 import shlex
-import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 
 from rigseal.capabilities import CODE_SUFFIXES, SHELL_SUFFIXES
 from rigseal.collectors import common
+from rigseal.collectors.gitignore import ignored
 from rigseal.model import Item
 
 SUFFIXES = SHELL_SUFFIXES | CODE_SUFFIXES
 COMMAND_KEYS = {"command", "bash", "powershell", "windows", "linux", "osx", "exec", "args"}  # in hooks, over all agents
 HELPERS = ("statusLine", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper", "notify")
-PROJECT_VARS = re.compile(r"\$\(git rev-parse --show-toplevel\)|\$\{workspaceFolder\}|\$(\{)?(CLAUDE|GEMINI|CURSOR)_PROJECT_DIR(?(1)\}|\b)")
+PROJECT_VARS = re.compile(
+    r"\$\(git rev-parse --show-toplevel[^()]*\)|\$\{workspaceFolder\}|\$(PWD|(CLAUDE|GEMINI|CURSOR)_PROJECT_DIR)\b"
+    r"|\$\{(PWD|(CLAUDE|GEMINI|CURSOR)_PROJECT_DIR)(:-[^{}]*)?\}"
+)
 HOME_VARS = re.compile(r"\$(\{)?HOME(?(1)\}|\b)|\$\{(env:HOME|userHome)\}")
 
 
@@ -30,39 +33,42 @@ def script_items(items: list[Item], home: Path, project: Path | None) -> list[It
         root = home if item.scope == "user" else project
         if root is None or item.scope not in ("user", "project", "local") or item.kind not in ("mcp", "settings"):
             continue
-        for word, base in _words(item, root):
-            for top in (project, home) if item.scope == "local" else (root,):
-                path = _script(word, base, top, home, project)
-                if path is None or not folders.isdisjoint(path.parents):
+        # In your own config a project variable names another file in every project, so it stays as written.
+        here = None if item.scope == "user" else project
+        tops = [t for t in ((project, home) if item.scope == "local" else (root,)) if t]
+        for words, base in _commands(item, root, here):
+            # A command can name the folder it starts in: `cd x && ./y.sh`, `uv --directory x run y.py`.
+            bases = [base, *(d for w in words if (d := _folder(w, base, tops, home, here)))]
+            for word in words:
+                hit = next(((p, t) for b in bases for t in tops if (p := _script(word, b, t, home, here))), None)
+                if hit is None or not folders.isdisjoint(hit[0].parents):
                     continue
-                name = ("~/" if top == home else "") + path.relative_to(top).as_posix()
+                path, top = hit
                 if item.scope == "user" and path.name == "rigseal":  # the hook setup adds
                     continue
+                name = ("~/" if top == home else "") + path.relative_to(top).as_posix()
                 key = (item.agent, item.scope, name)
                 if key not in found:
                     outside = item.scope == "project" and common.escapes(path, top)
                     make = common.link_item if outside else common.single_file
                     found[key] = make(item.agent, path, item.scope, "script", name)
-                break
-    ignored = _git_ignored(project, [i.path for i in found.values() if i.scope == "project"]) if project else set()
-    return [i for i in found.values() if i.path not in ignored]
+    left_out = ignored(project, [i.path for i in found.values() if i.scope == "project"]) if project else set()
+    return [i for i in found.values() if i.path not in left_out]
 
 
-def _words(item: Item, root: Path) -> Iterator[tuple[str, Path]]:
-    """(word, folder it is relative to) for every command in the item."""
+def _commands(item: Item, root: Path, project: Path | None) -> Iterator[tuple[list[str], Path]]:
+    """(its words, the folder they are relative to) for every command in the item."""
     raw = item.raw if isinstance(item.raw, dict) else {}
     if item.kind == "mcp":
         cwd = raw.get("cwd")
-        base = root / _expand(cwd, root, root) if isinstance(cwd, str) else root
-        commands = _strings({k: raw.get(k) for k in ("command", "args")}, True)
+        base = root / _expand(cwd, root, project) if isinstance(cwd, str) else root
+        commands = [list(_strings({k: raw.get(k) for k in ("command", "args")}, True))]
     else:
         base = Path(item.path).parent if item.scope == "user" else root
-        commands = [*_strings(raw.get("hooks"), False)]
-        for key in HELPERS:
-            commands += _strings(raw.get(key), not isinstance(raw.get(key), dict))
+        commands = [[c] for c in _strings(raw.get("hooks"), False)]
+        commands += [list(_strings(raw.get(k), not isinstance(raw.get(k), dict))) for k in HELPERS]
     for command in commands:
-        for word in {command: None, **dict.fromkeys(_split(command))}:
-            yield word, base
+        yield list(dict.fromkeys(w for part in command for w in (part, *_split(part)))), base
 
 
 def _strings(value: object, inside: bool) -> Iterator[str]:
@@ -82,13 +88,17 @@ def _split(command: str) -> list[str]:
     """The words of a shell line, and of a line quoted inside it (`bash -c "python x.py"`)."""
     # A path that is filled in can have spaces: keep it one word until after the split.
     command = HOME_VARS.sub("${HOME}", PROJECT_VARS.sub("${CLAUDE_PROJECT_DIR}", command))
-    lexer = shlex.shlex(command, posix=os.name != "nt", punctuation_chars=";&|<>()")
+    words = _lex(command)
+    return [w for word in words for w in ([word, *_lex(word)] if " " in word else [word])]
+
+
+def _lex(line: str) -> list[str]:
+    lexer = shlex.shlex(line, posix=os.name != "nt", punctuation_chars=";&|<>()")
     lexer.whitespace_split, lexer.commenters = True, ""
     try:
-        words = [w.strip("\"'") for w in lexer]
+        return [w.strip("\"'") for w in lexer]
     except ValueError:  # an unclosed quote
-        words = command.split()
-    return [w for word in words for w in ([word, *word.split()] if " " in word else [word])]
+        return line.split()
 
 
 def _expand(word: str, home: Path, project: Path | None) -> str:
@@ -98,33 +108,26 @@ def _expand(word: str, home: Path, project: Path | None) -> str:
     return str(home) + word[1:] if word.startswith("~/") else word
 
 
-def _script(word: str, base: Path, top: Path | None, home: Path, project: Path | None) -> Path | None:
-    """The script a word names, if it is one inside `top`."""
-    if top is None or len(word) > 4096:
+def _folder(word: str, base: Path, tops: list[Path], home: Path, project: Path | None) -> Path | None:
+    try:
+        path = Path(os.path.normpath(base / _expand(word, home, project)))
+        return path if path != base and any(path.is_relative_to(t) for t in tops) and path.is_dir() else None
+    except (OSError, ValueError):
         return None
+
+
+def _script(word: str, base: Path, top: Path, home: Path, project: Path | None) -> Path | None:
+    """The script a word names, if it is one inside `top`. One nobody may read can't run either, so it counts as gone."""
     try:
         path = Path(os.path.normpath(base / _expand(word, home, project)))
         if not path.is_relative_to(top):
             path = path.resolve()  # the config may spell the folder through a link
         if not path.is_relative_to(top) or not path.is_file():
             return None
-        if path.suffix.lower() in SUFFIXES:
-            return path
-        if common.escapes(path, top):
-            return None  # a program linked from elsewhere, as in .venv/bin
+        known, outside = path.suffix.lower() in SUFFIXES, common.escapes(path, top)
+        if outside:  # a program linked from elsewhere, as in .venv/bin, has no such suffix
+            return path if known else None
         with path.open("rb") as f:
-            return path if f.read(2) == b"#!" else None
+            return path if known or f.read(2) == b"#!" else None
     except (OSError, ValueError):  # not a path at all
         return None
-
-
-def _git_ignored(project: Path, paths: list[str]) -> set[str]:
-    """Build output and virtual environments differ per machine, and CI doesn't have them. Without git, nothing is left out."""
-    if not paths:
-        return set()
-    git = ["git", "-C", str(project), "-c", "core.fsmonitor=false", "check-ignore", "-z", "--stdin"]
-    try:
-        out = subprocess.run(git, input="\0".join(paths).encode(errors="surrogateescape"), capture_output=True, timeout=10, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return set()
-    return {os.fsdecode(p) for p in out.stdout.split(b"\0") if p}

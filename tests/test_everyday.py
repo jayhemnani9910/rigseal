@@ -142,12 +142,14 @@ def test_a_broken_config_of_one_agent_leaves_the_others_usable(env):
     assert cli(env, "check").exit_code == 0  # its entries were kept
 
 
-def test_hooks_get_the_full_path_when_only_the_shell_finds_rigseal(env, monkeypatch):
+def test_hooks_get_the_full_path_when_only_the_shell_finds_rigseal(env, monkeypatch, tmp_path):
     home, _ = env
-    monkeypatch.setattr(cli_module.shutil, "which", lambda name: "/Users/a b/.local/bin/rigseal")
+    program = tmp_path / "a b/.local/bin/rigseal"
+    write(program, "#!/bin/sh")
+    monkeypatch.setattr(cli_module.shutil, "which", lambda name: str(program))
     assert cli(env, "setup", "--no-sign").exit_code == 0
     hook = json.loads((home / ".claude/settings.json").read_text())["hooks"]["PreToolUse"][0]["hooks"][0]
-    assert hook["command"] == "'/Users/a b/.local/bin/rigseal' hook claude-code"
+    assert hook["command"] == f"'{program}' hook claude-code"
     assert "claude-code on" in cli(env, "status").output
     assert "already set up" in cli(env, "setup", "--no-sign").output
     cli(env, "setup", "--remove")
@@ -222,3 +224,19 @@ def test_an_unreadable_agent_shows_in_the_exit_code(env, args):
 def test_r3_flags_env_that_steers_the_hook(env, name):
     write(env[1] / ".claude/settings.json", {"env": {name: "x"}})
     assert name in cli(env, "scan", "--json").stdout
+
+
+def test_setup_repairs_hooks_that_call_a_rigseal_that_is_gone(env, monkeypatch, tmp_path):
+    """Another installer or a deleted venv: the hook fails, and a failed hook denies every call."""
+    home, _ = env
+    for folder in ("old", "new"):
+        write(tmp_path / folder / "rigseal", "#!/bin/sh")
+    monkeypatch.setattr(cli_module.shutil, "which", lambda name: str(tmp_path / "old/rigseal"))
+    assert cli(env, "setup", "--no-sign").exit_code == 0
+    monkeypatch.setattr(cli_module.shutil, "which", lambda name: str(tmp_path / "new/rigseal"))
+    assert "already set up" in cli(env, "setup", "--no-sign").output  # still works: the user's choice
+    (tmp_path / "old/rigseal").unlink()
+    assert "claude-code on" not in cli(env, "status").output
+    assert cli(env, "setup", "--no-sign").exit_code == 0
+    text = (home / ".claude/settings.json").read_text()
+    assert "old/rigseal" not in text and text.count("new/rigseal") == 3 and "claude-code on" in cli(env, "status").output

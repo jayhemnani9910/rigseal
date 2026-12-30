@@ -124,3 +124,63 @@ def test_a_script_inside_a_tracked_skill_is_not_listed_twice(env):
     servers(env, a={"command": ".claude/skills/s/run.sh"}, b={"command": "node", "cwd": "sub", "args": ["b.js"]})
     write(env[1] / "sub/b.js", "x")
     assert scripts(env) == {"claude-code/project/sub/b.js"}
+
+
+@pytest.mark.parametrize("command", [
+    "cd .claude/hooks && ./a.py", "${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/a.py", '"$PWD/.claude/hooks/a.py"',
+    "$(git rev-parse --show-toplevel 2>/dev/null)/.claude/hooks/a.py", 'bash -c ".claude/hooks/a.py; echo"',
+    "uv run --directory .claude/hooks a.py",
+])  # fmt: skip
+def test_more_ways_to_write_a_hook_command(env, command):
+    test_ways_to_write_a_hook_command(env, command)
+
+
+def test_a_server_started_in_another_folder(env):
+    write(env[0] / "weather/weather.py", "x")
+    write(env[0] / ".claude.json", {"mcpServers": {"w": {"command": "uv", "args": ["--directory", str(env[0] / "weather"), "run", "weather.py"]}}})
+    assert scripts(env) == {"claude-code/user/~/weather/weather.py"}
+
+
+def test_my_own_hook_that_runs_each_projects_script_is_not_drift(env):
+    """~/.claude/settings.json is the same everywhere, but the variable names another file in every project."""
+    home, project = env
+    write(project / "lint.sh", "x")
+    write(home / ".claude/settings.json", {"hooks": {"Stop": [{"hooks": [{"command": '"$CLAUDE_PROJECT_DIR"/lint.sh'}]}]}})
+    assert scripts(env) == set()
+
+
+def test_an_unreadable_script_does_not_stop_the_rest(env):
+    home, project = env
+    write(project / "a.py", "x")
+    servers(env, a={"command": "python", "args": ["a.py"]})
+    cli(env, "init", "--no-sign")
+    (project / "a.py").chmod(0)
+    try:
+        r = cli(env, "check")
+    finally:
+        (project / "a.py").chmod(0o644)
+    assert r.exit_code == 1 and "script/a.py" in r.output and "removed" in r.output
+
+
+def test_switching_branches_does_not_ask_again_for_a_script_in_local_settings(env):
+    home, project = env
+    write(project / ".claude/settings.local.json", {"statusLine": {"command": "./x.sh"}})
+    write(project / "x.sh", "main")
+    cli(env, "init", "--no-sign")
+    write(project / "x.sh", "feature")
+    assert cli(env, "check").exit_code == 1
+    cli(env, "approve", "--no-sign", "-y")
+    write(project / "x.sh", "main")
+    assert cli(env, "check").exit_code == 0
+    write(project / "x.sh", "other")
+    assert cli(env, "check").exit_code == 1
+
+
+def test_a_linked_folder_does_not_undo_the_git_ignore_filter(env):
+    _, project = env
+    write(project / ".gitignore", "dist/\n")
+    write(project / "dist/out.js", "x")
+    write(project / "tools/y.sh", "x")
+    (project / "lnk").symlink_to("tools")
+    servers(env, a={"command": "./lnk/y.sh"}, b={"command": "node", "args": ["dist/out.js"]})
+    assert scripts(env) == {"claude-code/project/lnk/y.sh"}

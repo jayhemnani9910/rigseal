@@ -103,8 +103,8 @@ class Lock:
     items: dict[str, dict] = field(default_factory=dict)
     projects: dict[str, dict[str, dict]] = field(default_factory=dict)  # machine lock only
     signed_by: str | None = None
-    # Machine lock only: repo -> item key -> digests of the repo lock entries accepted here, newest last.
-    accepted: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    # Machine lock only: repo -> item key -> the entry last accepted here, and digests of it and earlier ones, newest last.
+    accepted: dict[str, dict[str, dict]] = field(default_factory=dict)
 
     @property
     def sig_path(self) -> Path:
@@ -176,8 +176,7 @@ def read_lock(path: Path, repo: bool = False) -> Lock | None:
 
 def _valid_accepted(accepted: object) -> bool:
     return isinstance(accepted, dict) and all(
-        isinstance(keys, dict) and all(isinstance(d, list) and all(isinstance(x, str) for x in d) for d in keys.values())
-        for keys in accepted.values()
+        _valid_entries(keys) and all(isinstance(e.get("digests"), list) for e in keys.values()) for keys in accepted.values()
     )
 
 
@@ -249,23 +248,29 @@ def accept_digest(entry: dict) -> str:
     return hash_json([entry["sha256"], _facts(entry)])
 
 
-def accept(accepted: dict[str, list[str]], current: dict[str, dict], keys: set[str] | None) -> dict[str, list[str]]:
-    """Remember the current state of `keys` (all if None) as accepted on this machine."""
+def accept(accepted: dict[str, dict], current: dict[str, dict], keys: set[str] | None) -> dict[str, dict]:
+    """Remember the current state of `keys` (all if None) as accepted on this machine: the last one whole, so a later
+    change can be shown, and the digests of earlier ones."""
     out = dict(accepted)
     for key, e in current.items():
         if keys is None or key in keys:
             digest = accept_digest(e)
-            if digest not in out.get(key, []):
-                out[key] = [*out.get(key, []), digest][-KEEP_ACCEPTED:]
+            older = [d for d in out.get(key, {}).get("digests", []) if d != digest]
+            last = {k: e[k] for k in ("kind", "sha256", "files", "details")}
+            out[key] = {**last, "digests": [*older, digest][-KEEP_ACCEPTED:]}
     return out
 
 
-def unaccepted(accepted: dict[str, list[str]], current: dict[str, dict]) -> list[Change]:
-    return [
-        Change(key, "unaccepted", "machine", files_added=sorted(e["files"]), sha256=e["sha256"], after=e["details"])
-        for key, e in sorted(current.items())
-        if accept_digest(e) not in accepted.get(key, [])
-    ]
+def unaccepted(accepted: dict[str, dict], current: dict[str, dict]) -> list[Change]:
+    """What is not as it was accepted here: `changed` if an earlier state of the item was, else `unaccepted`."""
+    out = []
+    for key, e in sorted(current.items()):
+        last = accepted.get(key)
+        if last is None:
+            out.append(Change(key, "unaccepted", "machine", files_added=sorted(e["files"]), sha256=e["sha256"], after=e["details"]))
+        elif accept_digest(e) not in last["digests"]:
+            out += diff_entries({key: last}, {key: e}, "machine")
+    return out
 
 
 def _same_record(old: dict, new: dict) -> bool:

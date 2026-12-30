@@ -16,7 +16,7 @@ Response = tuple[dict | None, int]
 FIX = "Run `rigseal diff` to see it and `rigseal approve` to accept it."
 
 
-STATUS = {"unaccepted": "in the repo's lock, not approved on this machine"}
+STATUS = {"unaccepted": "in the repo's lock, not approved on this machine yet"}
 
 
 def _parts(key: str) -> tuple[str, str, str, str]:
@@ -71,7 +71,7 @@ def _covers(item_path: str | None, file_path: str) -> bool:
 
 def _deny_text(c: Change) -> str:
     if c.status == "unaccepted":
-        return f'rigseal: MCP server "{show(_parts(c.key)[3])}" came with this repo\'s rigseal.lock and was never approved on this machine ("{show(c.key)}"). {FIX}'
+        return f'rigseal: MCP server "{show(_parts(c.key)[3])}" came with this repo\'s rigseal.lock and is not approved on this machine yet ("{show(c.key)}"). {FIX}'
     return f'rigseal: MCP server "{show(_parts(c.key)[3])}" was {c.status} since the last approve ("{show(c.key)}"). {FIX}'
 
 
