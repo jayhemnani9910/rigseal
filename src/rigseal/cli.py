@@ -408,9 +408,26 @@ def _own_signer(ctx: Ctx, key: Path | None, no_sign: bool) -> str | None:
         raise _fail(str(e)) from e
 
 
-def _unsigned(ctx: Ctx) -> list[lk.Lock]:
-    """Locks nobody signed. One that `distrust` emptied is not as it is on disk, and must not be written that way."""
-    return [lock for lock in (ctx.repo, ctx.machine) if lock and not lock.signed_by and lock == lk.read_lock(lock.path)]
+def _to_sign(ctx: Ctx, everything: bool) -> list[lk.Lock]:
+    """Locks nobody signed yet. The repo lock holds what teammates wrote, so it only counts when you approve everything:
+    a signature must not cover what you were not shown. One that `distrust` emptied must not be written that way."""
+    locks = (ctx.repo if everything and not ctx.unreadable else None, ctx.machine)
+    return [lock for lock in locks if lock and not lock.signed_by and lock == lk.read_lock(lock.path)]
+
+
+def _say_side_effects(ctx: Ctx, lock: lk.Lock, keys: set[str] | None, sign: bool) -> None:
+    """What writing this lock does besides what you approved."""
+    old = lk.read_lock(lock.path)
+    if old and {*old.accepted, *old.projects} - {*lock.accepted, *lock.projects}:
+        out.print("[yellow]warning:[/yellow] this replaces the old machine lock, so what you approved in other projects is gone. Approve it again there.")
+    if lock.path.name != lk.REPO_LOCK_NAME:
+        return
+    if old and (gone := sorted((set(old.items) - set(lock.items)) & set(ctx.current.repo))):
+        out.print(f"[yellow]warning:[/yellow] the old {lk.REPO_LOCK_NAME} was not trusted. No longer in it until you approve them: {safe(', '.join(gone))}")
+    if sign and keys is not None:
+        waiting = sorted(c.key for c in changes(ctx, repo_only=False) if c.key not in keys and c.key in lock.items)
+        if waiting:
+            out.print(f"[yellow]warning:[/yellow] your signature on {lk.REPO_LOCK_NAME} also covers what is in it but not approved here: {safe(', '.join(waiting))}")
 
 
 def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: bool, allow_unsigned: bool) -> None:
@@ -425,7 +442,7 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
     signer = _own_signer(ctx, key, no_sign)
     if sign_key and (key or signer):  # you named a key: sign what isn't signed yet, too. A new signer list asks for a signed machine lock
         paths = {lock.path for lock in todo}
-        todo += [lock for lock in _unsigned(ctx) if lock.path not in paths and (key or lock is ctx.machine)]
+        todo += [lock for lock in _to_sign(ctx, everything=bool(key) and keys is None) if lock.path not in paths]
     signed = [lock for lock in todo if lock.signed_by]
     if sign_key is None and signed and not allow_unsigned:
         raise _fail(
@@ -434,6 +451,7 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
         )
     try:
         for lock in todo:
+            _say_side_effects(ctx, lock, keys, sign=sign_key is not None)
             out.print(_save(lock, sign_key, who))
     except (SignError, CollectError) as e:
         raise _fail(str(e)) from e
@@ -455,7 +473,7 @@ def _warn_if_unverifiable(ctx: Ctx, written: list[Path]) -> None:
         for problem in lock_problems(ctx, lock, False) if lock else []:
             out.print(f"[yellow]warning:[/yellow] {safe(problem)}")
             if not lock.signed_by:
-                out.print("    Until then it approves nothing.")
+                out.print("    Until then it approves nothing. `rigseal approve --key <your SSH key>` signs it.")
                 continue
             where = Path(".rigseal/allowed_signers") if lock.path.name == lk.REPO_LOCK_NAME else lk.rigseal_dir(ctx.home) / "allowed_signers"
             out.print(f"    It is signed by {safe(lock.signed_by)} and approves nothing until {safe(where)} lists that email with its key.")
@@ -625,7 +643,7 @@ def approve(
     wanted = {_full_key(k, pending) for k in keys} if keys else None
     if wanted and (unknown := wanted - {c.key for c in pending}):
         raise _fail(f"not a pending change: {', '.join(sorted(unknown))}. See `rigseal diff`.")
-    if not pending and not (key and not no_sign and _unsigned(ctx)):
+    if not pending and not (key and not no_sign and _to_sign(ctx, everything=wanted is None)):
         out.print("nothing to approve")
         return
     if pending and not yes and os.environ.get("RIGSEAL_NONINTERACTIVE") != "1":
