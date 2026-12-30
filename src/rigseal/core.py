@@ -93,6 +93,7 @@ class Ctx:
     repo: lk.Lock | None
     machine: lk.Lock | None
     unreadable: dict[str, str] = field(default_factory=dict)  # agent -> why its config could not be read
+    left_out: set[str] = field(default_factory=set)  # repo lock entries a sparse checkout keeps off this disk: neither gone nor here
 
     @property
     def project_key(self) -> str:
@@ -108,12 +109,12 @@ def load_ctx(home: Path, project: Path | None, errors: dict[str, str] | None = N
     items = inventory(home, proj, errors, files)
     repo = lk.read_lock(lk.repo_lock_path(proj), repo=True) if proj else None
     machine = lk.read_lock(lk.machine_lock_path(home))
-    current = lk.split(items, home, proj or home)
-    if files and proj and repo:  # what a sparse checkout left out is not gone: it stays as the lock has it
-        missing = {k: str(e.get("path", "")) for k, e in repo.items.items() if k not in current.repo}
+    ctx = Ctx(home, proj, items, lk.split(items, home, proj or home), repo, machine, errors or {})
+    if proj and repo:
+        missing = {k: str(e.get("path", "")) for k, e in repo.items.items() if k not in ctx.current.repo}
         out = left_out(proj, list(missing.values()))
-        current.repo.update({k: repo.items[k] for k, path in missing.items() if path in out})
-    return Ctx(home, proj, items, current, repo, machine, errors or {})
+        ctx.left_out = {k for k, path in missing.items() if path in out}
+    return ctx
 
 
 def reread_machine(ctx: Ctx) -> None:
@@ -135,7 +136,7 @@ MAX_SIG_BYTES = 64 * 1024  # an SSH signature is a few hundred bytes
 
 def changes(ctx: Ctx, repo_only: bool) -> list[lk.Change]:
     """Drift against the locks. A missing repo lock counts as empty, so a fresh clone's MCP servers show as added."""
-    result = lk.diff_entries(ctx.repo.items if ctx.repo else {}, ctx.current.repo, "repo")
+    result = [c for c in lk.diff_entries(ctx.repo.items if ctx.repo else {}, ctx.current.repo, "repo") if c.key not in ctx.left_out]
     if not repo_only:
         if ctx.machine is None:
             raise NotSetUp(f"no machine lock at {lk.machine_lock_path(ctx.home)}. Run `rigseal setup` first. `check` and `diff` can look at this repo's lock alone with --repo.")

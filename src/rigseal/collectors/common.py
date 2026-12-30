@@ -6,6 +6,7 @@ import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from types import ModuleType
 from urllib.parse import urlparse
 
 from rigseal.collectors.gitignore import follow_links, ignored_in
@@ -81,6 +82,11 @@ def named_files(agent: str, project: Path, shared: set[str], mine: set[str]) -> 
             for i in optional_file(agent, project / name, "project" if name in shared else "local", "instructions", within=project, name=name)]  # fmt: skip
 
 
+def below(real: str, folder: Path, path: ModuleType = os.path) -> set[str]:
+    """What git ignores in a folder, as full paths in this system's own form."""
+    return {path.normpath(real + p) for p in ignored_in(folder)}
+
+
 def _matching(root: Path, suffix: str, within: Path | None) -> Iterator[Path]:
     """Files ending in suffix, in linked folders too, each real folder once. A linked folder outside `within` is
     given as it is; from one inside it, files git ignores are left out. A folder that can't be read is skipped: the
@@ -92,12 +98,12 @@ def _matching(root: Path, suffix: str, within: Path | None) -> Iterator[Path]:
             continue
         seen.add(real)
         if within and folder.is_symlink():
-            skip |= {real + p for p in ignored_in(Path(real))}
+            skip |= below(real, Path(real))
         try:
             found = sorted(folder.iterdir())
         except OSError:
             continue
-        for p in found:
+        for p in reversed(found):  # the last one added is read first: so in order of name
             at = os.path.join(real, p.name)
             if at in skip:
                 continue

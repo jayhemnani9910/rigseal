@@ -345,7 +345,7 @@ def _save(lock: lk.Lock, key: Path | None, signer: str) -> str:
 
 def _approved(ctx: Ctx, keys: set[str] | None, who: str, keep: Set[str] = frozenset()) -> list[lk.Lock]:
     """The locks as they are once `keys` (all if None) are approved. Only those that change. Repo lock entries in `keep` stay as written."""
-    when, out = lk.now(), []
+    when, out, keep = lk.now(), [], keep | ctx.left_out
     if ctx.unreadable:  # what an unreadable config held is not gone: leave its entries alone
         known = {*ctx.current.repo, *ctx.current.machine, *ctx.current.local}
         for part in (ctx.repo.items if ctx.repo else {}, *((ctx.machine.items, *ctx.machine.projects.values()) if ctx.machine else ())):

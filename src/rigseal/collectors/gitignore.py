@@ -35,7 +35,7 @@ def tracked(project: Path, *patterns: str) -> set[str]:
 
 def left_out(project: Path, paths: list[str]) -> set[str]:
     """Those of the paths (files or folders) that a sparse checkout keeps off this disk."""
-    absent = [p for p in paths if p and not os.path.lexists(project / p)]
+    absent = [p for p in paths if p and not Path(p).anchor and ".." not in Path(p).parts and not os.path.lexists(project / p)]  # git refuses all for one outside
     listed = _git(project, ["--literal-pathspecs", "ls-files", "-z", "-t", "--", *absent]) or set() if absent else set()
     skipped = [f[2:] for f in listed if f.startswith("S ")]
     return {p for p in absent if any(f == p or f.startswith(p + "/") for f in skipped)}

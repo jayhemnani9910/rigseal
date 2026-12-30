@@ -349,3 +349,86 @@ def test_very_deep_rule_folders(env):
         deep.mkdir()
     write(deep / "a.md", "x")
     assert len(names(claude_code.collect(*env), "rule")) == 1
+
+
+# --- sparse checkouts: what is left out is neither gone nor here ---------------------
+
+
+@pytest.fixture
+def sparse(env):
+    """Only packages/web is on disk. The rest, a server for Cursor included, is in the lock."""
+    home, repo = env
+    write(repo / ".cursor/mcp.json", {"mcpServers": {"db": {"command": "node"}, "other": {"command": "node"}}})
+    for name in ("api", "web"):
+        write(repo / f"packages/{name}/.claude/skills/deploy/SKILL.md", "x")
+    cli(env, "init", "--no-sign")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "x")
+    git(repo, "sparse-checkout", "set", "--cone", "packages/web")
+    assert not (repo / ".cursor").exists()
+    return env
+
+
+def edit_lock(repo: Path, change) -> None:
+    doc = json.loads((repo / "rigseal.lock").read_text())
+    change(doc)
+    (repo / "rigseal.lock").write_text(json.dumps(doc))
+
+
+API = "claude-code/project/skill/packages/api/deploy"
+
+
+def test_the_gate_agrees_with_check_in_a_sparse_checkout(sparse):
+    from rigseal.core import drift, load_ctx
+
+    for files in (True, False):
+        found = [c.key for c in drift(load_ctx(*sparse, files=files))[0] if "/mcp/" in c.key]
+        assert found == [], files
+
+
+def test_a_refused_lock_gets_nothing_in_through_a_sparse_checkout(sparse):
+    edit_lock(sparse[1], lambda doc: doc.update(signedBy="someone@example.com"))
+    assert "packages/api" not in cli(sparse, "diff").output.replace("\n", "")
+    cli(sparse, "approve", "-y", "--no-sign", "--allow-unsigned")
+    assert API not in (sparse[1] / "rigseal.lock").read_text()
+
+
+@pytest.mark.parametrize("details", [None, "gone"])
+def test_a_short_lock_entry_in_a_sparse_checkout(sparse, details):
+    def shorten(doc):
+        doc["items"][API].pop("files")
+        doc["items"][API]["details"] = None
+        if details == "gone":
+            del doc["items"][API]["details"]
+
+    edit_lock(sparse[1], shorten)
+    assert cli(sparse, "check", "--repo").exit_code == 0
+
+
+@pytest.mark.parametrize("path", ["/far/away.md", "../far.md"])
+def test_an_odd_path_does_not_spoil_the_others(sparse, path):
+    edit_lock(sparse[1], lambda doc: doc["items"].update({"codex/project/instructions/x": {**doc["items"][API], "agent": "codex", "kind": "instructions", "name": "x", "path": path}}))
+    out = cli(sparse, "check", "--repo").output
+    assert "codex/project/instructions/x" in out and "packages/api" not in out
+
+
+def test_a_project_config_that_names_a_file_in_your_home(env):
+    write(env[1] / ".codex/config.toml", 'model_instructions_file = "~/notes/base.md"\n')
+    write(env[0] / "notes/base.md", "x")
+    [item] = [i for i in codex.collect(*env) if i.kind == "instructions"]
+    assert item.details["outside_project"] is True
+
+
+def test_a_folder_and_a_link_to_it_keep_the_folders_name(env):
+    write(env[1] / ".claude/rules/a/rule.md", "x")
+    (env[1] / ".claude/rules/z").symlink_to("a")
+    assert names(claude_code.collect(*env), "rule") == {("project", "a/rule")}
+
+
+def test_ignored_files_behind_a_link_with_windows_separators(monkeypatch, env):
+    import ntpath
+
+    from rigseal.collectors import common
+
+    monkeypatch.setattr(common, "ignored_in", lambda folder: frozenset({"/sub/draft.md"}))
+    assert common.below("C:\\repo\\docs", Path("x"), ntpath) == {"C:\\repo\\docs\\sub\\draft.md"}
