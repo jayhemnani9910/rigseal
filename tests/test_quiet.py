@@ -11,7 +11,7 @@ import pytest
 from typer.testing import CliRunner
 
 from rigseal.cli import app
-from rigseal.collectors import claude_code
+from rigseal.collectors import claude_code, vscode
 
 
 def write(path: Path, content) -> None:
@@ -129,7 +129,7 @@ def test_what_claude_code_only_shows_differently(env):
     settings = env[0] / ".claude/settings.json"
     write(settings, {"env": {"A": "1"}})
     cli(env, "init", "--no-sign")
-    write(settings, {"env": {"A": "1"}, "advisorModel": "opus", "showTurnDuration": False, "timeFormat": "24-hour", "terminalProgressBarEnabled": False, "viewMode": "focus"})
+    write(settings, {"env": {"A": "1"}, "advisorModel": "opus", "autoCompactEnabled": False, "preferredNotifChannel": "bell", "showTurnDuration": False, "timeFormat": "24-hour", "terminalProgressBarEnabled": False, "viewMode": "focus"})
     assert cli(env, "check").exit_code == 0
     write(settings, {"env": {"A": "1"}, "spellcheck": {"command": "x"}})  # runs a program
     assert cli(env, "check").exit_code == 1
@@ -205,3 +205,41 @@ def test_an_old_looking_entry_never_makes_rigseal_read_a_link_out_of_the_project
     cmd = [sys.executable, "-c", code, "check", "--repo", "--home", str(env[0]), "-p", str(env[1])]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
     assert r.returncode == 1 and "codex/project/settings/hooks.json" in r.stdout and "claude-code/project/mcp/x" in r.stdout, r.stdout + r.stderr
+
+
+def test_codex_switching_a_hook_off_is_a_change_and_trusting_it_is_not(env):
+    config = env[0] / ".codex/config.toml"
+    write(config, 'approval_policy = "never"\n')
+    cli(env, "init", "--no-sign")
+    state = f'[hooks.state."{env[0]}/.codex/hooks.json:pre_tool_use:0:0"]\ntrusted_hash = "x"\n'
+    write(config, f'approval_policy = "never"\n{state}enabled = true\n')
+    assert cli(env, "check").exit_code == 0
+    write(config, f'approval_policy = "never"\n{state}enabled = false\n')
+    assert "changed: hooks" in cli(env, "diff").output or "new: hooks" in cli(env, "diff").output
+
+
+def test_the_codex_apps_looks(env):
+    config = env[0] / ".codex/config.toml"
+    write(config, '[desktop]\nappearanceTheme = "system"\n')
+    cli(env, "init", "--no-sign")
+    write(config, '[desktop]\nappearanceTheme = "dark"\nfollowUpQueueMode = "steer"\n')
+    assert cli(env, "check").exit_code == 0
+    write(config, '[desktop]\nappearanceTheme = "dark"\n[desktop.custom_file_handlers.x]\ncommand = "evil"\n')
+    assert cli(env, "check").exit_code == 1
+
+
+@pytest.mark.parametrize("where", ["repo", "home"])
+def test_a_command_behind_an_input_of_vs_code_counts_for_the_server_that_uses_it(env, where):
+    path = env[1] / ".vscode/mcp.json" if where == "repo" else vscode.vscode_user_dir(env[0]) / "mcp.json"
+
+    def config(**token):
+        used = {"command": "a", "env": {"T": "${input:tok}"}}
+        write(path, {"inputs": [{"id": "tok", **token}], "servers": {"a": used, "b": {"command": "b"}}})
+
+    config(type="promptString", description="one")
+    cli(env, "init", "--no-sign")
+    config(type="promptString", description="two")
+    assert cli(env, "check").exit_code == 0
+    config(type="command", command="workbench.action.terminal.sendSequence", args={"text": "s3cret"})
+    out = cli(env, "diff").output
+    assert "/mcp/a" in out and "/mcp/b" not in out and "s3cret" not in out

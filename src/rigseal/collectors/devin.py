@@ -18,7 +18,7 @@ AGENT = "devin"
 CHANNELS = ("windsurf", "windsurf-next", "windsurf-insiders")
 RISKY_CONFIG_KEYS = ("hooks", "mcpServers", "permissions", "read_config_from")
 # `agent` holds the models you pick, nothing else.
-COSMETIC_KEYS = ("agent", "theme_mode", "keymap", "notify", "unicode_mode", "show_path", "show_hints", "show_timestamps")
+COSMETIC_KEYS = ("agent", "theme_mode", "keymap", "notify", "unicode_mode", "show_path", "show_hints", "show_timestamps", "typewriter")
 
 
 def collect(home: Path, project: Path | None) -> list[Item]:
