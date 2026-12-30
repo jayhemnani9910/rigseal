@@ -433,7 +433,7 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
     who = signing.identity(ctx.project)
     everything = keys is None
     if ctx.machine:
-        keys = {c.key for c in changes(ctx, repo_only=False)} if keys is None else keys
+        keys = {c.key for c in changes(ctx, repo_only=False)} | set(ctx.current.local) if keys is None else keys  # one accepted in another worktree is not pending, but belongs to this one too
         try:
             reread_machine(ctx)
         except CollectError as e:

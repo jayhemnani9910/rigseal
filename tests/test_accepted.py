@@ -730,3 +730,24 @@ def test_removing_the_last_local_item_in_a_worktree_drops_nothing_else(env, tmp_
     r = cli(home, tree, "approve", "-y", "--no-sign")
     assert "approved" in r.output or "wrote" in r.output
     assert "other projects" not in r.output
+
+
+def test_approving_all_in_a_worktree_records_its_unchanged_local_items(env, tmp_path):
+    home, project = env
+    write(project / ".gitignore", ".claude/settings.local.json\n")
+    write(project / ".claude/settings.local.json", json.dumps({"env": {"A": "b"}}))
+    cli(home, project, "approve", "-y", "--no-sign")
+    for args in (["init", "-q"], ["add", "."], ["-c", "user.name=x", "commit", "-qm", "x"], ["worktree", "add", "-q", str(tmp_path / "w")]):
+        subprocess.run(["git", "-C", str(project), *args], check=True)
+    tree = tmp_path / "w"
+    write(tree / ".claude/settings.local.json", json.dumps({"env": {"A": "b"}}))
+    servers(tree, db="db-mcp2")
+    cli(home, tree, "approve", "-y", "--no-sign")
+    (tree / ".claude/settings.local.json").unlink()
+    assert list(pending(home, tree).values()) == ["removed"]
+
+
+def test_an_unsigned_machine_lock_is_not_blamed_on_a_missing_file(env):
+    home, project = env
+    r = cli(home, project, "check", "--require-signature")
+    assert r.exit_code == 1 and "is not signed" in r.output and "exists" not in r.output
