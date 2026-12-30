@@ -30,6 +30,7 @@
 - More of Claude Code's settings that only change looks are no drift, nor is its `skills/.trash`.
 - Codex: the servers of plugins in the newer format (`plugin.json` with `mcp.json`) are checked; a changed one got through. A plugin update shows the files that changed, not a new server and a whole new plugin. Codex plugins show up as changed once.
 - Copilot CLI: each installed plugin is an item of its own, not one per marketplace. They show up as new once, and the marketplaces as removed.
+- Servers in a project's `.mcp.json` without the `mcpServers` wrapper, which VS Code accepts, are checked. Picking a model in Devin is no drift.
 - `watch` goes on when one agent's config is broken, and no longer calls a change approved when the machine lock is gone. `approve` warns before it asks, not after, when other projects' approvals would be lost.
 - `scan` says so when the folder holds nothing an agent loads. A tunnel address (ngrok) in a tutorial is no longer HIGH.
 - A running Claude Code no longer makes its installed plugins look changed.
