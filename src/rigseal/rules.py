@@ -83,9 +83,9 @@ def _after_cmd(args: list[str]) -> list[str] | None:
     inline shell code."""
     i = next((i for i, a in enumerate(args) if a.lower() not in ("/d", "/s", "/q")), len(args))
     rest = args[i + 1 :]
+    if any('"' in a and not a.startswith("{") for a in rest):  # quotes can hide a flag; a JSON value has honest ones
+        return None
     if len(rest) == 1:
-        if '"' in rest[0]:  # splitting on spaces would cut a quoted value
-            return None
         rest = rest[0].split()
     if args[i : i + 1] not in (["/c"], ["/C"]) or not rest or any(CMD_OPERATORS.search(a) for a in rest):
         return None

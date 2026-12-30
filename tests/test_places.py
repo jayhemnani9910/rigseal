@@ -173,3 +173,28 @@ def test_setup_in_a_read_only_repo_still_writes_the_machine_lock(env, monkeypatc
     monkeypatch.setattr(lk.Lock, "write", refuse)
     r = cli(home, repo, "setup", "--no-sign")
     assert r.exit_code == 2 and "read-only" in r.output and (home / ".rigseal/machine.lock").exists()
+
+
+def test_a_signed_setup_in_a_read_only_repo_leaves_a_machine_lock_that_counts(env, tmp_path, monkeypatch):
+    if not shutil.which("ssh-keygen"):
+        pytest.skip("needs ssh-keygen")
+    home, repo = env
+    write(repo / ".mcp.json", server("node"))
+    write(tmp_path / "gitconfig", "[user]\n\temail = me@example.com\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
+    key = tmp_path / "id"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    from rigseal import lock as lk
+
+    real = lk.Lock.write
+
+    def refuse(self, sign=None):
+        if self.path.name == lk.REPO_LOCK_NAME:
+            raise lk.CollectError(f"cannot write {self.path}: read-only")
+        return real(self, sign)
+
+    monkeypatch.setattr(lk.Lock, "write", refuse)
+    assert cli(home, repo, "setup", "--key", str(key)).exit_code == 2
+    (tmp_path / "other").mkdir()
+    r = cli(home, tmp_path / "other", "check")
+    assert r.exit_code == 0, r.output

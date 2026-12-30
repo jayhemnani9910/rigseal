@@ -552,3 +552,18 @@ def test_a_comment_with_quotes_is_still_a_comment(value):
 def test_windows_runner_forms_from_public_configs(args):
     item = mcp({"command": "cmd", "args": args})
     assert r2_risky_stdio(item) == [] and r16_unpinned_runner(item) == []
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["/c", "python", '"-c"', "x"],
+        ["/c", "node", '-"e"', "x"],
+        ["/c", "npx", '"-y"', "-c", "x"],
+        ["/c", "npx", "-y", '"--call=x # @1.0.0"'],
+        ["/c", "node", '"--require"', "x.js", "-e", "x"],
+        ["/c", "uv", "run", "python", '"-c"', "x"],
+    ],
+)
+def test_quotes_do_not_hide_a_flag_from_r2(args):
+    assert ("R2", "high") in msgs(r2_risky_stdio(mcp({"command": "cmd", "args": args})))
