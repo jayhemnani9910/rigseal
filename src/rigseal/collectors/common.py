@@ -162,7 +162,7 @@ def mcp_item(agent: str, name: str, cfg: object, scope: str, where: Path) -> Ite
         if "command" in cfg:
             # Some configs put the whole command line here. Keep the program only: what follows can hold secrets.
             words = str(cfg["command"]).split(None, 1)
-            if words and (variable := re.match(r"\w+=", words[0])):  # TOKEN=... in front of the program
+            if words and (variable := re.match(r"(\$env:)?\w+\+?=", words[0])):  # TOKEN=... in front of the program
                 words[0] = variable[0]
             details["command"] = (words[0] + (" ..." if len(words) > 1 else "")) if words else ""
             args = cfg.get("args")

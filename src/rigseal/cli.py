@@ -408,6 +408,9 @@ def _require_person() -> None:
         raise _fail("this needs a person at a terminal.")
 
 
+WITHOUT_KEY = "To go on without signing, pass --no-sign."
+
+
 def _own_signer(ctx: Ctx, key: Path | None, no_sign: bool) -> str | None:
     """The line that makes ~/.rigseal/allowed_signers trust the key you sign with, when no signer list exists yet.
     Without one, locks signed with this key would fail their own check and approve nothing. Worked out before
@@ -422,12 +425,7 @@ def _own_signer(ctx: Ctx, key: Path | None, no_sign: bool) -> str | None:
     try:
         return f'{who} namespaces="{signing.NAMESPACE}" {signing.public_key(sign_key)}\n'
     except SignError as e:
-        raise _fail(_without_key(ctx, e)) from e
-
-
-def _without_key(ctx: Ctx, e: SignError) -> str:
-    signed = any(lock and lock.signed_by for lock in (ctx.repo, ctx.machine))
-    return f"{e}. To go on without signing, pass --no-sign{' --allow-unsigned' if signed else ''}."
+        raise _fail(f"{e}. {WITHOUT_KEY}") from e
 
 
 def _to_sign(ctx: Ctx, everything: bool) -> list[lk.Lock]:
@@ -499,7 +497,7 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
                 out.print(f"trusting your signing key in {safe(signers)}")
                 signer = None
     except SignError as e:
-        raise _fail(_without_key(ctx, e)) from e
+        raise _fail(f"{e}. {WITHOUT_KEY}") from e
     except CollectError as e:
         raise _fail(str(e)) from e
     if todo and sign_key is None and not no_sign and signing.inline_key(ctx.project):
@@ -511,7 +509,7 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
         listed = (ctx.project / ".rigseal/allowed_signers").is_file()
         raise _fail(
             f"{lk.REPO_LOCK_NAME} is signed, and writing it without a key would drop the signature. It still needs: {', '.join(unsigned)}. "
-            "Until then calls to a new or changed server stay denied. Ask someone who signs to approve and commit, or pass --key" + ("." if listed else ", or --allow-unsigned if you want it unsigned.")
+            "Until then calls to a new or changed server stay denied. Ask someone who signs to approve and commit, or pass --key" + ("." if listed else ", or --no-sign --allow-unsigned if you want it unsigned.")
         )
 
 

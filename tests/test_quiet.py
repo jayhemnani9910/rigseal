@@ -291,8 +291,23 @@ def test_a_command_that_names_a_thousand_folders_is_refused_not_searched(env):
     write(env[1] / ".mcp.json", {"mcpServers": {"a": {"command": "sh", "args": [f"d{i}" for i in range(1000)]}}})
     started = time.perf_counter()
     r = cli(env, "check", "--repo")
-    assert r.exit_code == 2 and ".mcp.json" in r.output and "too many folders" in r.output
+    assert r.exit_code == 2 and ".mcp.json" in r.output and "too many" in r.output
     assert time.perf_counter() - started < 5
+    write(env[1] / ".cursor/mcp.json", {"mcpServers": {"b": {"command": "x"}}})  # the other agents are still looked at
+    for command in ("scan", "status"):
+        r = cli(env, command, "--json")
+        assert r.exit_code == 2 and "too many" in r.stderr and "Traceback" not in r.output
+    r = cli(env, "status", "--all")
+    assert r.exit_code == 2 and "stdio x" in r.output
+
+
+def test_a_command_of_very_many_words_is_refused_quickly(env):
+    write(env[1] / ".mcp.json", {"mcpServers": {"a": {"command": "sh", "args": [f"x{i}" for i in range(500_000)]}}})
+    started = time.perf_counter()
+    assert cli(env, "check", "--repo").exit_code == 2
+    write(env[1] / ".mcp.json", {"mcpServers": {"a": {"command": "sh", "args": ["-c", " ".join(f"x{i}" for i in range(500_000))]}}})
+    assert cli(env, "check", "--repo").exit_code == 2
+    assert time.perf_counter() - started < 10
 
 
 @pytest.mark.parametrize("url, host", [
@@ -306,3 +321,5 @@ def test_the_host_shown_never_holds_a_password(url, host):
 def test_a_variable_set_in_front_of_a_command_is_shown_by_name_only():
     details = common.mcp_item("cursor", "a", {"command": "TOKEN=s3cret npx foo"}, "user", Path("x")).details
     assert details["command"] == "TOKEN= ..."
+    details = common.mcp_item("cursor", "a", {"command": "$env:TOKEN='s3cret'; npx foo"}, "user", Path("x")).details
+    assert details["command"] == "$env:TOKEN= ..."

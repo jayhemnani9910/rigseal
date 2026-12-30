@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+from collections import Counter
 from collections.abc import Iterator
 from itertools import product
 from pathlib import Path
@@ -16,7 +17,7 @@ from pathlib import Path
 from rigseal.capabilities import CODE_SUFFIXES, SHELL_SUFFIXES
 from rigseal.collectors import common
 from rigseal.collectors.gitignore import is_ignored
-from rigseal.model import CollectError, Item
+from rigseal.model import Item
 
 SUFFIXES = SHELL_SUFFIXES | CODE_SUFFIXES
 COMMAND_KEYS = {"command", "commandWindows", "command_windows", "bash", "powershell", "windows", "linux", "osx", "exec", "args"}  # in hooks, over all agents
@@ -38,26 +39,34 @@ MOST_PLACES = 200_000  # words times folders, over all commands: far more than a
 Start = tuple[Path, bool]  # a folder a command starts in, and whether its path is one only this machine has
 
 
-def script_items(items: list[Item], home: Path, project: Path | None) -> list[Item]:
+def script_items(items: list[Item], home: Path, project: Path | None, errors: dict[str, str]) -> list[Item]:
+    """An agent with a command too long to search is recorded in `errors`: what it would run is not known."""
     folders = {Path(i.path) for i in items if i.kind in ("skill", "plugin")}  # hashed whole already
     found: dict[tuple[str, str, str], Item] = {}
-    looked = 0
+    looked: Counter[str] = Counter()
     for item in items:
         root = home if item.scope == "user" else project
-        if root is None or item.scope not in ("user", "project", "local") or item.kind not in ("mcp", "settings"):
+        if root is None or item.agent in errors or item.scope not in ("user", "project", "local") or item.kind not in ("mcp", "settings"):
             continue
         # In your own config a project variable names another file in every project, so it stays as written.
         here = None if item.scope == "user" else project
         tops = [t for t in ((project, home) if item.scope == "local" else (root,)) if t]
-        for words, base in _commands(item, root, home, here):
+        for parts, base in _commands(item, root, home, here):
+            looked[item.agent] += 20 * len(parts)  # taking one apart costs about as much as twenty look-ups
+            words = _words(parts) if looked[item.agent] <= MOST_PLACES else []
+            looked[item.agent] += len(words)
+            if looked[item.agent] > MOST_PLACES:
+                errors[item.agent] = f"{item.path}: too many words in its commands to look for the scripts they run"
+                break
             # A command can name the folder it starts in: `cd x && ./y.sh`, `uv --directory x run y.py`.
             bases = dict([base])
             for w in words:
                 if d := _folder(w, base[0], tops, home, here):
                     bases[d] = bases.get(d, True) and _pinned(w, base[1])
-            looked += len(words) * len(bases)
-            if looked > MOST_PLACES:
-                raise CollectError(f"{item.path}: a command there names too many folders to look for its scripts in all of them")
+            looked[item.agent] += len(words) * (len(bases) - 1)
+            if looked[item.agent] > MOST_PLACES:
+                errors[item.agent] = f"{item.path}: a command there names too many folders to look for its scripts in all of them"
+                break
             # Which folder it really starts in is not known: a name found in two of them counts in both.
             for word, (start, pinned) in product(words, bases.items()):
                 path, top = next(((p, t) for t in tops if (p := _script(word, start, t, home, here))), (None, root))
@@ -86,7 +95,7 @@ def _pinned(word: str, start: bool = False) -> bool:
 
 
 def _commands(item: Item, root: Path, home: Path, project: Path | None) -> Iterator[tuple[list[str], Start]]:
-    """Its words and the folder they are relative to, for every command in the item."""
+    """The strings of every command in the item, and the folder they are relative to."""
     raw = item.raw if isinstance(item.raw, dict) else {}
     if item.kind == "mcp":
         commands = [(list(_strings({k: raw.get(k) for k in ("command", "args")}, True)), _start(raw, (root, False), home, project))]
@@ -97,8 +106,11 @@ def _commands(item: Item, root: Path, home: Path, project: Path | None) -> Itera
         commands += [(list(_strings(raw.get(k), not isinstance(raw.get(k), dict))), base) for k in HELPERS]
         if isinstance(tools := raw.get("tools"), dict):  # Gemini CLI
             commands += [(list(_strings(tools.get(k), True)), base) for k in ("discoveryCommand", "callCommand")]
-    for command, base in commands:
-        yield list(dict.fromkeys(w for part in command for w in (part, *_split(part)) if len(w) <= LONGEST_PATH)), base
+    yield from commands
+
+
+def _words(parts: list[str]) -> list[str]:
+    return list(dict.fromkeys(w for part in parts for w in (part, *_split(part)) if len(w) <= LONGEST_PATH))
 
 
 def _start(entry: dict, base: Start, home: Path, project: Path | None) -> Start:

@@ -482,11 +482,10 @@ def test_a_missing_signing_key_says_which_options_go_on_without_it(env, tmp_path
     assert cli(env, "setup").exit_code == 0
     key.unlink(), key.with_name("k.pub").unlink()
     write(home / ".claude/skills/new/SKILL.md", "x")
-    way_out = "--no-sign --allow-unsigned"
-    for args in ((), ("--no-sign",), ("--allow-unsigned",)):
+    for args, advice in (((), "pass --no-sign."), (("--allow-unsigned",), "pass --no-sign."), (("--no-sign",), "--no-sign --allow-unsigned")):
         r = cli(env, "approve", "-y", *args)
-        assert r.exit_code == 2 and way_out in " ".join(r.output.split()), (args, r.output)
-    assert cli(env, "approve", "-y", *way_out.split()).exit_code == 0
+        assert r.exit_code == 2 and advice in " ".join(r.output.split()), (args, r.output)
+    assert cli(env, "approve", "-y", "--no-sign", "--allow-unsigned").exit_code == 0
 
 
 def test_init_in_a_clone_with_a_lock_points_to_setup(env):
