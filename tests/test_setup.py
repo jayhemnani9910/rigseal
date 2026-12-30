@@ -279,7 +279,7 @@ def test_hook_under_a_matcher_that_skips_mcp_is_not_on(env):
     assert "claude-code on" not in cli(env, "status").output
     assert cli(env, "setup", "--no-sign").exit_code == 0
     groups = settings(home)["hooks"]["PreToolUse"]
-    assert any(g["matcher"] == "mcp__.*" and g["hooks"][0]["command"] == "rigseal hook claude-code" for g in groups)
+    assert any(g["matcher"] == "mcp__.*|.*McpResource.*" and g["hooks"][0]["command"] == "rigseal hook claude-code" for g in groups)
     assert "claude-code on" in cli(env, "status").output
 
 
@@ -329,7 +329,7 @@ def test_setup_adds_codex_hooks_and_says_to_trust_them(env):
     r = cli(env, "setup", "--no-sign")
     assert r.exit_code == 0 and "/hooks" in r.output
     doc = json.loads((home / ".codex/hooks.json").read_text())
-    assert doc["hooks"]["PreToolUse"] == [{"matcher": "mcp__.*", "hooks": [{"type": "command", "command": "rigseal hook codex", "timeout": 30, "onFailure": "block"}]}]
+    assert doc["hooks"]["PreToolUse"] == [{"matcher": "mcp__.*|.*mcp_resource.*", "hooks": [{"type": "command", "command": "rigseal hook codex", "timeout": 30, "onFailure": "block"}]}]
     assert "codex on (trust it in Codex: /hooks)" in cli(env, "status").output
     assert cli(env, "check").exit_code == 0  # hooks.json is in the lock
     assert "already set up" in cli(env, "setup", "--no-sign").output
@@ -516,3 +516,23 @@ def test_setup_for_one_more_agent_says_that_another_ones_hooks_are_off(env):
     (env[0] / ".gemini").mkdir()
     out = " ".join(cli(env, "setup", "--no-sign").output.split())
     assert "hooks on for gemini-cli" in out and out.count("disableAllHooks") == 1
+
+
+@pytest.mark.parametrize("agent", ["claude-code", "codex"])
+def test_setup_widens_the_hook_of_0_2_0_to_resource_reads(env, agent):
+    home, _ = env
+    write(home / ".codex/config.toml", "")
+    cli(env, "setup", "--no-sign")
+    path = home / (".claude/settings.json" if agent == "claude-code" else ".codex/hooks.json")
+    now = path.read_text()
+    doc = json.loads(now)
+    group = next(g for g in doc["hooks"]["PreToolUse"] if g["hooks"][0]["command"] == f"rigseal hook {agent}")
+    group["matcher"] = "mcp__.*"
+    del group["hooks"][0]["onFailure"]
+    group["hooks"][0]["timeout"] = 60  # your own
+    path.write_text(json.dumps(doc))
+    assert f"{agent} out of date" in cli(env, "status").output or f"{agent} missing" in cli(env, "status").output
+    cli(env, "setup", "--no-sign")
+    want = json.loads(now)
+    next(g for g in want["hooks"]["PreToolUse"] if g["hooks"][0]["command"] == f"rigseal hook {agent}")["hooks"][0]["timeout"] = 60
+    assert json.loads(path.read_text()) == want

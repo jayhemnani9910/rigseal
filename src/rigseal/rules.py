@@ -167,7 +167,7 @@ PACKAGE_FLAGS = {"-p", "--package", "--from"}  # the next arg is the package
 # The next arg is something else.
 VALUE_FLAGS = {
     "--with", "--with-editable", "--with-requirements", "--python", "--index", "--default-index", "--index-url", "-i", "--extra-index-url",
-    "--registry", "--cache", "--cache-dir", "--directory", "--project", "--env-file",
+    "--registry", "--prefix", "--cache", "--cache-dir", "--directory", "--project", "--env-file",
 }  # fmt: skip
 
 

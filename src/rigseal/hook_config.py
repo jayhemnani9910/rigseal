@@ -26,6 +26,12 @@ GEMINI_COMMAND = "rigseal hook gemini-cli"
 COPILOT_COMMAND = "rigseal hook copilot"
 
 
+# Every MCP call, and the agent's own tools that read a server's resources: ReadMcpResourceTool, read_mcp_resource.
+CLAUDE_MATCHER = "mcp__.*|.*McpResource.*"
+CODEX_MATCHER = "mcp__.*|.*mcp_resource.*"
+OLD_MATCHER = "mcp__.*"  # what rigseal 0.2.0 installed for both
+
+
 def _claude(matcher: str, command: str = CLAUDE_COMMAND, **more: object) -> dict:
     return {"matcher": matcher, "hooks": [{"type": "command", "command": command, "timeout": 30, **more}]}
 
@@ -73,7 +79,7 @@ def _targets(home: Path) -> list[Target]:
         wanted = {
             "SessionStart": _claude("startup|resume"),
             # Without onFailure a hook that crashes, times out or can't start lets the call through (Claude Code 2.1.295+).
-            "PreToolUse": _claude("mcp__.*", onFailure="block"),
+            "PreToolUse": _claude(CLAUDE_MATCHER, onFailure="block"),
             "ConfigChange": _claude("user_settings|project_settings|local_settings|skills"),
         }
         probes = {"SessionStart": ("startup", "resume"), "PreToolUse": MCP_CALLS, "ConfigChange": CONFIG_SOURCES}
@@ -83,9 +89,9 @@ def _targets(home: Path) -> list[Target]:
         # Same shape as Claude Code's, onFailure included.
         wanted = {
             "SessionStart": _claude("startup|resume", CODEX_COMMAND),
-            "PreToolUse": _claude("mcp__.*", CODEX_COMMAND, onFailure="block"),
+            "PreToolUse": _claude(CODEX_MATCHER, CODEX_COMMAND, onFailure="block"),
         }
-        probes = {"SessionStart": ("startup", "resume"), "PreToolUse": MCP_CALLS}
+        probes = {"SessionStart": ("startup", "resume"), "PreToolUse": CODEX_MCP_CALLS}
         found.append(Target("codex", codex_home / "hooks.json", CODEX_COMMAND, wanted, {}, probes))
     if (gemini := gemini_dir(home)).is_dir():
         run = {"type": "command", "command": GEMINI_COMMAND, "timeout": 30_000}  # milliseconds here
@@ -131,9 +137,10 @@ UP_TO_USER = ("command", "timeout", "timeoutSec")  # a full path to rigseal or a
 
 
 EXACT_MATCHER = re.compile(r"^[A-Za-z0-9_\- ,|]*$")
-MCP_CALLS = ("mcp__*",)  # every MCP call: no sample can prove that, so only a matcher known to match all counts
+MCP_CALLS = ("mcp__*", "*McpResource*")  # every MCP call: no sample can prove that, so only a matcher known to match all counts
+CODEX_MCP_CALLS = ("mcp__*", "*mcp_resource*")
 GEMINI_MCP_CALLS = ("mcp_*",)
-ALL_MCP_MATCHERS = {MCP_CALLS: (None, "", "*", ".*", "mcp__.*"), GEMINI_MCP_CALLS: (None, "", "*", ".*", "mcp_")}
+ALL_MCP_MATCHERS = {MCP_CALLS: (None, "", "*", ".*", CLAUDE_MATCHER), CODEX_MCP_CALLS: (None, "", "*", ".*", CODEX_MATCHER), GEMINI_MCP_CALLS: (None, "", "*", ".*", "mcp_")}
 CONFIG_SOURCES = ("user_settings", "project_settings", "local_settings", "skills")
 
 
@@ -270,6 +277,9 @@ def add(target: Target) -> None:
     doc = _read(target, write=True)
     hooks = doc.setdefault("hooks", {})
     for event in missing(target):
+        for group in hooks.get(event, []):  # widen the one 0.2.0 put there, rather than add a second
+            if isinstance(group, dict) and group.get("matcher") == OLD_MATCHER and [_runs(h, target.command) for h in group.get("hooks") or []] == [True]:
+                group["matcher"] = target.wanted[event]["matcher"]
         mine = _ours(hooks.get(event, []), target.command, _probe(target, event))
         if mine is None:
             hooks.setdefault(event, []).append(target.wanted[event])

@@ -35,14 +35,14 @@ The check before an MCP call reads config files only, so it takes a fraction of 
 {
   "hooks": {
     "SessionStart": [{ "matcher": "startup|resume", "hooks": [{ "type": "command", "command": "rigseal hook claude-code", "timeout": 30 }] }],
-    "PreToolUse": [{ "matcher": "mcp__.*", "hooks": [{ "type": "command", "command": "rigseal hook claude-code", "timeout": 30, "onFailure": "block" }] }],
+    "PreToolUse": [{ "matcher": "mcp__.*|.*McpResource.*", "hooks": [{ "type": "command", "command": "rigseal hook claude-code", "timeout": 30, "onFailure": "block" }] }],
     "ConfigChange": [{ "matcher": "user_settings|project_settings|local_settings|skills", "hooks": [{ "type": "command", "command": "rigseal hook claude-code", "timeout": 30 }] }]
   }
 }
 ```
 
 - `SessionStart`: shows you the drift and tells the agent to treat changed items as untrusted. It can't block.
-- `PreToolUse`: denies calls to a drifted MCP server. `.mcp.json` and `~/.claude.json` have no config-change event, so this is the gate. `onFailure: "block"` makes Claude Code deny the call when the hook crashes, times out or can't start. It needs Claude Code 2.1.295 or later; older versions let the call through. `rigseal setup` adds it to hooks installed before.
+- `PreToolUse`: denies calls to a drifted MCP server, and Claude's own tools that list or read its resources. What you fetch from a server yourself, with `@server:resource` or one of its prompts as a slash command, is not checked. `.mcp.json` and `~/.claude.json` have no config-change event, so this is the gate. `onFailure: "block"` makes Claude Code deny the call when the hook crashes, times out or can't start. It needs Claude Code 2.1.295 or later; older versions let the call through. `rigseal setup` adds it to hooks installed before.
 - `ConfigChange`: keeps a drifted settings or skill file out of the running session. Claude Code shows no message when it blocks; run `rigseal diff`.
 
 Codex, in `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`):
@@ -51,7 +51,7 @@ Codex, in `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`):
 {
   "hooks": {
     "SessionStart": [{ "matcher": "startup|resume", "hooks": [{ "type": "command", "command": "rigseal hook codex", "timeout": 30 }] }],
-    "PreToolUse": [{ "matcher": "mcp__.*", "hooks": [{ "type": "command", "command": "rigseal hook codex", "timeout": 30, "onFailure": "block" }] }]
+    "PreToolUse": [{ "matcher": "mcp__.*|.*mcp_resource.*", "hooks": [{ "type": "command", "command": "rigseal hook codex", "timeout": 30, "onFailure": "block" }] }]
   }
 }
 ```
@@ -136,7 +136,7 @@ In a sparse checkout, rigseal can't tell a deleted file from one that is only no
 | R12 | high/medium | a link that leaves the project (high); a skill, command or agent that ships a hidden folder, a binary or an archive, or a folder too big to hash fully (medium) |
 | R13 | high | words mixing Latin letters with Cyrillic ones that look the same (look-alike spoofing) |
 | R14 | high/medium | decodes code and runs it (high); pipes a download into a shell, `\| iex` included (medium, common in install docs) |
-| R15 | high | hidden characters: Unicode tags anywhere; bidi and zero-width in instruction files and MCP config, except joiners inside emoji and Arabic or Indic words |
+| R15 | high | hidden characters: Unicode tags anywhere; bidi and zero-width in instruction files and MCP config, except joiners inside emoji and Arabic or Indic words, and the zero-width space that keeps `#12`, `@name` or a code fence from being read as Markdown |
 | R16 | medium | `npx`/`uvx`/`bunx`/`pnpm dlx` package without a pinned version |
 | R18 | low/medium | skill, command or agent uses shell or network but `allowed-tools` doesn't declare it |
 
@@ -185,7 +185,7 @@ In a project, symlinks that leave the repo are recorded but not followed (R12). 
 | Copilot CLI, VS Code | VS Code user `mcp.json` (every profile) + `prompts/` (Linux, macOS and Windows paths), `.vscode/mcp.json`; `.github/`: `mcp.json`, `hooks/*.json`, `copilot/settings{,.local}.json`, `copilot-instructions.md`, `instructions/`, `prompts/`, `skills/`, `agents/`; `~/.copilot/` (or `$COPILOT_HOME`): `mcp-config.json`, `settings.json`, `hooks/*.json`, `skills/`, `agents/`, `instructions/`, `copilot-instructions.md`, `installed-plugins/` and their servers; `.copilot/mcp-config.json`, `.copilot/skills/` |
 | Shared | `~/.agents/skills/*/`, `.agents/skills/*/` (in a git repo also those in packages below the top) |
 
-Scripts that a command names are tracked too: in MCP servers (`command`, `args`), hooks, `statusLine`, `apiKeyHelper` and Codex `notify`. A folder the command names (`cd x && ./y.sh`, `uv --directory x run y.py`) is looked in too, and so is a server's or hook's `cwd`. A shell line is only cut into pieces, not understood: every piece that names such a script counts, and an unknown variable in front of a path is taken for the folder the command starts in. A script that a project's config names by an absolute path or from your home folder, such as `/home/me/app/x.py` or `~/app/x.py`, goes in your machine lock: on any other machine that path names nothing. In your own config, a command with a project variable such as `$CLAUDE_PROJECT_DIR` is left out: it names another file in every project. A script is a file with a script suffix (`.py`, `.js`, `.sh`, ...) or a `#!` line, inside the project for the project's config, or inside your home folder for your own. Files git ignores, such as build output, are left out. That goes for a project's shared config: a script your own config names counts even when git ignores it. A changed script is reported by session start, `diff` and `check`; calls to its server are not denied.
+Scripts that a command names are tracked too: in MCP servers (`command`, `args`, `headersHelper`), hooks, `statusLine`, `apiKeyHelper` and Codex `notify`. A folder the command names (`cd x && ./y.sh`, `uv --directory x run y.py`) is looked in too, and so is a server's or hook's `cwd`. A shell line is only cut into pieces, not understood: every piece that names such a script counts, and an unknown variable in front of a path is taken for the folder the command starts in. A script that a project's config names by an absolute path or from your home folder, such as `/home/me/app/x.py` or `~/app/x.py`, goes in your machine lock: on any other machine that path names nothing. In your own config, a command with a project variable such as `$CLAUDE_PROJECT_DIR` is left out: it names another file in every project. A script is a file with a script suffix (`.py`, `.js`, `.sh`, ...) or a `#!` line, inside the project for the project's config, or inside your home folder for your own. Files git ignores, such as build output, are left out. That goes for a project's shared config: a script your own config names counts even when git ignores it. A changed script is reported by session start, `diff` and `check`; calls to its server are not denied.
 
 **What git ignores is yours, not the team's:** a skill, command, rule, settings or instruction file in the project that git ignores goes in your machine lock, not in `rigseal.lock`, since a clone and CI don't have it. MCP servers are the exception: they are locked with the repo wherever their config is, so don't ignore a `.mcp.json` whose lock you share.
 

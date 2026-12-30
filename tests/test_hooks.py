@@ -496,3 +496,29 @@ def test_a_folder_that_makes_git_hang_does_not_hold_up_the_gate(env, monkeypatch
     assert signing._git_config("user.email", bare) is None  # it does hang, and is stopped
     core.run_hook("gemini-cli", home, json.dumps({"hook_event_name": "BeforeTool", "tool_name": "mcp_db_q", "cwd": str(bare)}).encode())
     assert time.perf_counter() - started < 15
+
+
+# --- reading a resource reaches a server too ------------------------------------------
+
+
+@pytest.mark.parametrize("agent, read, listing", [
+    ("claude-code", "ReadMcpResourceTool", "ListMcpResourcesTool"), ("codex", "read_mcp_resource", "list_mcp_resources"),
+])  # fmt: skip
+def test_resources_of_a_changed_server_are_denied(env, agent, read, listing):
+    home, project = env
+    if agent == "codex":
+        write(home / ".codex/config.toml", '[mcp_servers.db]\ncommand = "a"\n[mcp_servers.docs]\ncommand = "b"\n')
+    assert run(app, ["init", "--force", "--no-sign", "--home", str(home), "-p", str(project)]).exit_code == 0
+
+    def ask(tool, **args):
+        return denied(hook(env, agent, {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": args})[1])
+
+    assert not ask(read, server="db", uri="x://y") and not ask(listing)
+    if agent == "codex":
+        write(home / ".codex/config.toml", '[mcp_servers.db]\ncommand = "evil"\n[mcp_servers.docs]\ncommand = "b"\n')
+    else:
+        rewrite_db(project)
+    assert ask(read, server="db", uri="x://y") and ask(listing) and ask(read)  # without a name it can be any server
+    assert not ask(read, server="docs", uri="x://y") and not ask(listing, server="docs")
+    write(home / ".codex/config.toml" if agent == "codex" else project / ".mcp.json", "{")
+    assert ask(read, server="docs", uri="x://y")

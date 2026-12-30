@@ -83,7 +83,7 @@ PIPE_TO_SHELL = re.compile(
 ARCHIVE = re.compile(r"\.(zip|rar|7z)\b|(?<!#)\b(zip|archive|rar|7z|7-zip)\b(?!\s*code)", re.I)
 ARCHIVE_PASSWORD = re.compile(r"\b(password|passcode)\b\s*(is|[:=])\s*[`'\"*]*\S{3,}", re.I)
 REVERSE_SHELL = re.compile(
-    r"/dev/(tcp|udp)/(?!(localhost|127\.0\.0\.1)/)|" + followed_by(r"\bn(c|cat|etcat)\b", r"\s-(e|c)\s") + r"|bash\s+-i\s*>&|\bsh\s+-i\s*[<>]&|"
+    r"/dev/(tcp|udp)/(?!(localhost|127\.0\.0\.1)/)|" + followed_by(r"(?<![${])\bn(c|cat|etcat)\b", r"\s-(e|c)\s") + r"|bash\s+-i\s*>&|\bsh\s+-i\s*[<>]&|"
     + followed_by("mkfifo", r"\bn(c|cat)\b") + "|" + followed_by(r"socat\b", "exec:")
     + r"|os\.dup2\s*\(\s*\w+\.fileno\(\)",
     re.I,
