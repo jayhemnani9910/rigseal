@@ -197,7 +197,7 @@ Skill folders are hashed file by file, dotfiles included. Symlinked skills are l
 { "unknown_servers": ["claude.ai Gmail"] }
 ```
 
-- A list allows the servers it names and denies every other one rigseal never saw. Adding a name there is how you approve such a server; the message of a denied call shows the name to use. Copilot only tells the tool's name, such as `mail-send`: list its start, `mail`, or the whole name for just that tool.
+- A list allows the servers it names and denies every other one rigseal never saw. Adding a name there is how you approve such a server; the message of a denied call shows the name to use. Copilot only tells the tool's name, such as `mail-send`: list its start, `mail`. That allows every tool whose name starts with `mail-`.
 - `"deny"` denies them all, `"warn"` is the default.
 - Servers from config files don't belong in the list: `rigseal approve` covers those, and a changed one is denied whatever the list says.
 - A file rigseal can't understand denies every MCP call, so a typo doesn't turn the setting off.

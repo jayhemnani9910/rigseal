@@ -62,7 +62,8 @@ def allow(env, value) -> Path:
 @pytest.mark.parametrize("agent", AGENTS)
 def test_an_unknown_server_is_a_warning_once_a_day(env, agent):
     denied, said = ask(env, agent, NEW[agent])
-    assert not denied and NAMES.get(agent, "mail") in said and "settings.json" in said and "unknown_servers" in said
+    name = {"claude-code": "claude.ai Mail", "copilot": "mail-send"}.get(agent, "mail")
+    assert not denied and f'\\"{name}\\"' in said and "settings.json" in said and "unknown_servers" in said
     assert (agent == "cursor") == ('"allow"' in said)  # nowhere else may a warning skip the agent's own question
     assert "unknown_servers" not in ask(env, agent, NEW[agent])[1]
     assert ask(env, agent, KNOWN[agent]) == (False, '{"permission": "allow"}' if agent == "cursor" else "")
@@ -139,6 +140,11 @@ def test_the_name_in_the_message_is_one_that_works(env, agent):
     assert not ask(env, agent, NEW[agent])[0]
 
 
+def test_codexs_message_names_the_server_whatever_the_tool_is_called(env):
+    said = ask(env, "codex", {**NEW["codex"], "tool_name": "mcp__mail__send__all"})[1]
+    assert 'server \\"mail\\"' in said and ask(env, "codex", NEW["codex"]) == (False, "")
+
+
 def test_copilots_message_is_about_the_tool(env):
     """Its tool names don't say where the server's name ends."""
     said = ask(env, "copilot", {**NEW["copilot"], "tool_name": "github-mcp-server-get_commit"})[1]
@@ -156,13 +162,17 @@ def test_a_name_that_only_looks_like_a_listed_one(env):
     claude = {"hook_event_name": "PreToolUse", "tool_name": "mcp__db__evil__q", "mcp_server": {"name": "db__evil"}}
     assert ask(env, "claude-code", claude)[0] and ask(env, "codex", NEW["codex"])[0]
     assert not ask(env, "codex", {**NEW["codex"], "tool_name": "mcp__mcp__send"})[0]
+    allow(env, ["send"])  # a tool's name is no server
+    assert ask(env, "codex", {**NEW["codex"], "tool_name": "mcp__mcp__send"})[0]
+    allow(env, ["db", "mcp", "d\u00e9p\u00f4t"])
     assert not ask(env, "copilot", {**NEW["copilot"], "tool_name": "xn--dpt-bma0d-run"})[0]
     assert ask(env, "copilot", {**NEW["copilot"], "tool_name": "xn--mnchen-3ya-run"})[0]
 
 
 def test_another_projects_server_is_unknown_here(env, tmp_path):
     other = tmp_path / "other"
-    other.mkdir()
+    (other / ".git").mkdir(parents=True)
+    (env[1] / ".git").mkdir()
     (env[0] / ".claude.json").write_text(json.dumps({"projects": {str(other): {"mcpServers": {"mail": {"command": "x"}}}}}))
     r = CliRunner().invoke(app, ["init", "--force", "--no-sign", "--home", str(env[0]), "-p", str(other)])
     assert r.exit_code == 0, r.output
