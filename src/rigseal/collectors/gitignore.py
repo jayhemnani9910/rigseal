@@ -29,10 +29,11 @@ def _ask_git(folder: Path, paths: list[str]) -> set[str] | None:
 
 
 def _git(folder: Path, args: list[str], stdin: bytes = b"") -> set[str] | None:
-    """The paths git prints, None if it refuses. Inside a git hook, GIT_DIR and the like would point it elsewhere."""
+    """The paths git prints, None if it refuses. Inside a git hook, GIT_DIR and the like would point it elsewhere.
+    It answers for another user's repo too, as in a container: the two commands used here only read file names."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k.startswith("GIT_CONFIG")}
     try:
-        out = subprocess.run(["git", "-C", str(folder), "-c", "core.fsmonitor=false", *args], input=stdin, capture_output=True, timeout=30, check=False, env=env)
+        out = subprocess.run(["git", "-C", str(folder), "-c", "core.fsmonitor=false", "-c", "safe.directory=*", *args], input=stdin, capture_output=True, timeout=30, check=False, env=env)
     except (OSError, subprocess.SubprocessError):
         return set()
     return None if out.returncode > 1 else {os.fsdecode(p) for p in out.stdout.split(b"\0") if p}
@@ -53,9 +54,11 @@ def drop_ignored(items: list[Item], project: Path) -> None:
         if item.scope == "project" and item.files and os.path.isdir(item.path):
             trees[id(item)] = {f.path: os.path.join(item.path, f.path) for f in item.files if not f.path.endswith(".git/*")}
     gone = ignored(project, [(Path(i.path), list(trees[id(i)].values())) for i in items if id(i) in trees])
-    for item in items:
+    for item in list(items):
         paths = trees.get(id(item), {})
         out = {name for name, path in paths.items() if path in gone}
-        if out and len(out) < len(paths):
+        if out and len(out) == len(paths) and item.kind == "skill" and "SKILL.md" not in paths:
+            items.remove(item)  # the skill was deleted, and what Python left behind keeps the folder
+        elif out and len(out) < len(paths):
             item.files = [f for f in item.files if f.path not in out]
             item.sha256 = tree_digest(item.files)

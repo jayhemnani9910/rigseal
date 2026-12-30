@@ -104,6 +104,8 @@ def load(home: Path, project: Path | None) -> Ctx:
     except CollectError as e:
         raise _fail(str(e)) from e
     _say_unreadable(errors)
+    if ctx.project and any(i.kind == "skill" and i.scope == "project" for i in ctx.items) and shutil.which("git") is None:
+        err.print("[yellow]warning:[/yellow] git was not found, so files it ignores (such as __pycache__) count as part of this project's skills.")
     return ctx
 
 
@@ -439,13 +441,14 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
             reread_machine(ctx)
         except CollectError as e:
             raise _fail(str(e)) from e
-    todo, unsigned = _approved(ctx, keys, who), []
+    todo, unsigned, outdated = _approved(ctx, keys, who), [], []
     if sign_key is None and not allow_unsigned and ctx.repo and ctx.repo.signed_by:
         # The signed lock stays as it is: accept the entries here, and leave what is new in it to someone who signs.
         old, current = ctx.repo.items, ctx.current.repo
         would = next((lock.items for lock in todo if lock.path.name == lk.REPO_LOCK_NAME), old)
         only_notes = {k for k, e in old.items() if k in current and lk.same_item(e, current[k])}
-        unsigned = sorted(k for k in {*old, *would} - only_notes if old.get(k) != would.get(k))
+        rewritten = {k for k in {*old, *would} if old.get(k) != would.get(k)}
+        unsigned, outdated = sorted(rewritten - only_notes), sorted(rewritten & only_notes)
         todo = _approved(ctx, keys, who, keep={*old, *current})
     signer = _own_signer(ctx, key, no_sign)
     if sign_key and (key or signer):  # you named a key: sign what isn't signed yet, too. A new signer list asks for a signed machine lock
@@ -459,7 +462,7 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
         )
     try:
         machine = next((lock for lock in todo if lock.path.name != lk.REPO_LOCK_NAME), ctx.machine)
-        for lock in todo:
+        for lock in sorted(todo, key=lambda lock: lock.path.name == lk.REPO_LOCK_NAME):  # yours first: a repo can be read-only
             _say_side_effects(ctx, lock, machine.accepted.get(ctx.repo_key, {}) if machine else {}, sign=sign_key is not None)
             out.print(_save(lock, sign_key, who))
     except (SignError, CollectError) as e:
@@ -472,6 +475,8 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
         signers.write_text(signer)
         out.print(f"trusting your signing key in {safe(signers)}")
     _warn_if_unverifiable(ctx, [lock.path for lock in todo])
+    if outdated and not unsigned:
+        out.print(f"{lk.REPO_LOCK_NAME} is signed and describes {safe(', '.join(outdated))} in an outdated way. Only someone who signs can write that again: ask them to run `rigseal approve` and commit.")
     if unsigned and ctx.repo and ctx.project:
         listed = (ctx.project / ".rigseal/allowed_signers").is_file()
         raise _fail(

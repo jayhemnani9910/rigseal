@@ -95,6 +95,8 @@ Copilot CLI and VS Code agent mode, in a file of their own, `~/.copilot/hooks/ri
 
 It denies with exit code 2, which both understand. Copilot names a tool `<server>-<tool>`, so a changed server `a` also holds back an unchanged one named `a-b`. VS Code's older "Local" agent uses the name a server gives itself, so there every MCP call is denied while a server has changed. Neither has a fail-closed setting: a hook that times out lets the call through. In VS Code, `chat.useHooks` set to false turns hooks off, and `rigseal status` doesn't see that. This gate follows the documentation and VS Code's source; it was not tried in a live session.
 
+**Two accounts of one agent** (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`): rigseal checks the one your shell points at, and `setup` and `setup --remove` only touch that one, so run them once per account. Give each account its own machine lock by setting `RIGSEAL_DIR` next to it, or approving one account makes the other's servers show as changed.
+
 `rigseal status` says so when a setting of yours turns an agent's hooks off (`disableAllHooks` in Claude Code and Copilot, `features.hooks` in Codex, `hooksConfig` in Gemini CLI). A repo that does it is flagged by R3.
 
 Adding these by hand changes your settings, so approve once afterwards.
@@ -148,7 +150,7 @@ In a project, symlinks that leave the repo are recorded but not followed (R12). 
 
 | Agent | Where |
 |---|---|
-| Claude Code | `~/.claude/settings.json`, `.claude/settings{,.local}.json`, `~/.claude.json` (user + per-project MCP), `.mcp.json`, `skills/*/`, `commands/**/*.md`, `agents/**/*.md`, `rules/**/*.md`, `~/.claude/plugins/installed_plugins.json` + install folders, synced plugins and skills (`plugins/synced/`, `skills/synced/`), MCP servers that plugins ship (`.mcp.json` at the plugin root, then `plugin.json` `mcpServers` as a path, a map or a list), `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` |
+| Claude Code | `~/.claude/` (or `$CLAUDE_CONFIG_DIR`, with `.claude.json` inside it): `settings.json`, `.claude/settings{,.local}.json`, `~/.claude.json` (user MCP, and the project's local ones, also when it is a worktree or a package of the repo), `.mcp.json`, `skills/*/`, `commands/**/*.md`, `agents/**/*.md`, `rules/**/*.md`, `~/.claude/plugins/installed_plugins.json` + install folders, synced plugins and skills (`plugins/synced/`, `skills/synced/`), MCP servers that plugins ship (`.mcp.json` at the plugin root, then `plugin.json` `mcpServers` as a path, a map or a list), `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` |
 | Codex | `~/.codex/config.toml` (or `$CODEX_HOME`) and `.codex/config.toml`: settings, `mcp_servers`, hooks; `hooks.json` in both; `skills/*/` incl. `.system/`; `plugins/cache/<market>/<plugin>/` and each plugin's `.mcp.json`; `rules/*.rules` in both; `AGENTS.md` |
 | Cursor | `~/.cursor/` and `.cursor/`: `mcp.json`, `hooks.json`, `skills/*/`, `rules/**/*.mdc`; `.cursorrules` |
 | Gemini CLI | `~/.gemini/` (or `$GEMINI_CLI_HOME/.gemini/`) and `.gemini/`: `settings.json` (`mcpServers`, `mcp.serverCommand`, hooks), `skills/*/`, `commands/**/*.toml`, `agents/**/*.md`; `~/.gemini/policies/`; `GEMINI.md` and the files `context.fileName` names, in the project and in `~/.gemini/`; `~/.gemini/extensions/*/` with their servers, linked ones included; the system `settings.json` and `system-defaults.json` ([paths](https://github.com/google-gemini/gemini-cli/blob/v0.74.1/docs/reference/configuration.md)) |
@@ -162,7 +164,7 @@ Skill folders are hashed file by file, dotfiles included. Symlinked skills are l
 
 <a id="not-read-yet"></a>**Not read yet.** A change in any of these is not seen. Each one is a good first contribution:
 
-- The config of a subfolder you open as the project, until you run `rigseal approve -p <folder>` once: it then has a lock of its own.
+- The config of a subfolder you open as the project, until you run `rigseal approve -p <folder>` once: it then has a lock of its own. From then on the config at the repo's top (`.mcp.json`, Codex's `config.toml`) is not checked when you work in that folder, though the agent may still load it.
 - The package or compiled program behind an MCP server, and what a tracked script imports or calls.
 - Claude Code: `CLAUDE.md` in parent folders and subfolders and the files it imports with `@`, output styles, `.mcp.json` in parent folders, MCP servers declared inside agent files, packaged server bundles (`.mcpb`), managed (enterprise) settings, and the home folder when it is the project.
 - Cursor: `agents/`, `commands/`, plugins, rules in subfolders.
