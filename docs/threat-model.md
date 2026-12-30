@@ -47,4 +47,4 @@ A passphrase on the key file helps only until the agent sees you type it, or rea
 - It does not read every file an agent can load. The list is in [reference.md](reference.md#not-read-yet).
 - It does not see claude.ai connectors (Gmail, Drive and others): they are set up on your account, not on disk.
 - It does not stop an attacker who already has your user and a usable signing key. Nothing on the same machine can; that needs approvals somewhere the agent can't reach (option 3).
-- Detection rules are a helper. On the public benchmark they catch a small share of malicious skills (see [eval.md](eval.md)). The lock is what catches every change.
+- Detection rules are a helper. On the public benchmark they catch a small share of malicious skills (see [eval.md](eval.md)). R13 knows only the closest look-alike letters: a Cyrillic letter that looks a bit different from the Latin one, or that has no Latin twin, makes it stay quiet, because that is also how ordinary Russian text looks. The lock is what catches every change.
