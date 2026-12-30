@@ -105,7 +105,7 @@ runs:
             echo '```'
             echo
             if [ "$CODE" = "1" ]; then
-              echo "If this is intended, run \`rigseal approve\` locally and commit \`rigseal.lock\`, and \`rigseal.lock.sig\` if you sign. A new signer has to be in \`.rigseal/allowed_signers\` on the base branch first."
+              echo "If this is intended, merge the base branch, run \`rigseal approve\` locally and commit \`rigseal.lock\`, and \`rigseal.lock.sig\` if you sign. A new signer has to be in \`.rigseal/allowed_signers\` on the base branch first."
             fi
           fi
         } > "$body"

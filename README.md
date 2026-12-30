@@ -86,7 +86,7 @@ Commit `rigseal.lock`. If rigseal signs it for you, also commit `rigseal.lock.si
 
 Merge conflict in `rigseal.lock`? Or only in `rigseal.lock.sig`? Merge the config files, take one whole side of the lock (`git checkout HEAD -- rigseal.lock rigseal.lock.sig`, without the second name if you don't sign), and run `rigseal approve`.
 
-This fails any PR that changes agent config without approving it:
+This fails any PR that changes agent config without approving it (a package with a lock of its own [needs its own step](docs/reference.md#not-read-yet)):
 
 ```yaml
 on: pull_request

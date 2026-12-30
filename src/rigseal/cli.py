@@ -184,7 +184,7 @@ def print_changes(found: list[lk.Change], findings: dict[str, list[Finding]], al
         other = [d for d in c.details_changed if d != "capabilities"]
         for d in other:
             out.print(f"    {safe(_detail_change(d, c.before.get(d), c.after.get(d)))}")
-        if kind == "mcp" and c.status == "changed" and not other:
+        if kind == "mcp" and c.status == "changed" and not set(other) - lk.LABELS:
             out.print(f"    same {'package' if 'package' in c.after else 'command' if 'command' in c.after else 'host'}; its args, env values or other settings changed")
 
 
@@ -467,6 +467,7 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
         old, current = ctx.repo.items, ctx.current.repo
         would = next((lock.items for lock in todo if lock.path.name == lk.REPO_LOCK_NAME), old)
         only_notes = {k for k, e in old.items() if k in current and lk.same_item(e, current[k])}
+        only_notes |= {c.key for c in changes(ctx, repo_only=True) if c.status == "outdated"}  # also what 0.2.0 wrote in another form
         rewritten = {k for k in {*old, *would} if old.get(k) != would.get(k)}
         unsigned, outdated = sorted(rewritten - only_notes), sorted(rewritten & only_notes)
         todo = _approved(ctx, keys, who, keep={*old, *current})

@@ -157,7 +157,7 @@ Per-file results are cached in `~/.cache/rigseal/` by file hash, so only new or 
 - Spell names as the agents do: `AGENTS.md`, `CLAUDE.md`, `SKILL.md`. A Mac finds `agents.md` too, Linux and CI don't, so the lock never fits both.
 - An accented file name made in the Finder can be stored in another form than git writes it. It then shows as one file gone and one new.
 
-On a team, agree on one way: if one of you signs, `approve` signs the repo's lock too, and teammates without a key then need `--allow-unsigned`. If you do sign, commit `rigseal.lock.sig` next to `rigseal.lock`, and a `.rigseal/allowed_signers` with every teammate's key. Your own `~/.rigseal/allowed_signers` is for your own keys: once it exists, your machine lock has to be signed. The format is git's allowed-signers:
+On a team, agree on one way: if one of you signs, `approve` signs the repo's lock too, and teammates without a key then need `--allow-unsigned`. If you do sign, commit `rigseal.lock.sig` next to `rigseal.lock`, and a `.rigseal/allowed_signers` with every teammate's key. When a key is replaced or taken out, open pull requests signed with it fail: merge the main branch into them and approve again. Your own `~/.rigseal/allowed_signers` is for your own keys: once it exists, your machine lock has to be signed. The format is git's allowed-signers:
 
 ```
 you@example.com namespaces="rigseal" ssh-ed25519 AAAA...
@@ -193,7 +193,7 @@ Skill folders are hashed file by file, dotfiles included. Symlinked skills are l
 
 <a id="not-read-yet"></a>**Not read yet.** A change in any of these is not seen. Each one is a good first contribution:
 
-- The config of a subfolder you open as the project, until you run `rigseal approve -p <folder>` once: it then has a lock of its own. From then on the config at the repo's top (`.mcp.json`, Codex's `config.toml`) is not checked when you work in that folder, though the agent may still load it.
+- The config of a subfolder you open as the project, until you run `rigseal approve -p <folder>` once: it then has a lock of its own. In CI, add a second step with `working-directory: <folder>`, and if you sign, give the folder its own `.rigseal/allowed_signers`: the one at the top doesn't count there. From then on the config at the repo's top (`.mcp.json`, Codex's `config.toml`) is not checked when you work in that folder, though the agent may still load it.
 - The package or compiled program behind an MCP server, and what a tracked script imports or calls.
 - Claude Code: `.claude/launch.json`; in a git worktree without its own `.claude/skills` (or commands, agents), the main checkout's, which Claude Code then uses: run `rigseal check` there. Commands, agents, rules and workflows in subfolders, the script behind a hook declared inside a skill or agent file (the file itself is read), scheduled tasks and memory. `CLAUDE.md` in parent folders and subfolders and the files it imports with `@`, output styles, `.mcp.json` in parent folders, MCP servers declared inside agent files, packaged server bundles (`.mcpb`), managed (enterprise) settings, and the home folder when it is the project.
 - Cursor: `agents/`, `commands/`, plugins, rules in subfolders, a company's hooks (`/etc/cursor/hooks.json`, `~/.cursor/managed/`), team servers and those that extensions register. Its Terminal UI (docs.grok.com/build), which names tools and hooks differently: rigseal doesn't gate it.
