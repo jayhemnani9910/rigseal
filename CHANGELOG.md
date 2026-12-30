@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (not released yet)
+## 0.3.0 (2026-12-30)
 
 **Upgrade everyone on a team and the Action's tag together:** 0.2.0 doesn't know the new entries in `rigseal.lock`, reports them as changed and denies calls to npx/uvx servers in it. If you sign the lock, whoever signs goes first: they run `rigseal approve` and commit.
 
@@ -9,7 +9,7 @@
 **Going back to 0.2.0:** run `rigseal setup --remove` with this version first, since 0.2.0 can't run or remove the Gemini CLI and Copilot hooks. Then run `setup` with 0.2.0, and `approve` once in each repo with a `rigseal.lock`.
 
 - A `rigseal.lock` that comes with a clone or a pull no longer counts as approved by itself. The machine lock remembers which entries you accepted; new or changed ones are pending, and their MCP servers denied, until you run `rigseal approve`. A teammate's signature doesn't replace that. **After upgrading, run `rigseal approve` once in each repo that has a `rigseal.lock`.**
-- Gemini CLI: rigseal reads its settings, MCP servers, extensions, skills, commands, agents, policies and `GEMINI.md`, and `rigseal setup` adds a hook that denies calls to a changed server.
+- Gemini CLI: rigseal reads its settings, MCP servers, extensions, skills, commands, agents, policies and `GEMINI.md`, and `rigseal setup` adds a hook that denies calls to a changed server. Built from its documentation, not yet tried in a live session; the same goes for the Codex gate.
 - Copilot CLI and VS Code agent mode: `rigseal setup` adds a hook that denies calls to a changed server. Built from the documentation and VS Code's source, not yet tried in a live session. Now read as well: Copilot hook files, settings, agents and instructions, `.github/mcp.json`, plugin servers and VS Code profiles.
 - Local scripts are tracked: the ones an MCP server's command, a hook, `statusLine`, `apiKeyHelper` or Codex `notify` names. Editing `tools/server.py` is now drift even when `.mcp.json` stays the same. It is reported, and calls are not denied. **They show up as new once: approve them, and commit `rigseal.lock`.**
 - Devin, called Windsurf until June 2026: rigseal reads its MCP servers, hooks, skills, rules and workflows, in the new and the old folders. Changes are tracked, not blocked.
@@ -53,7 +53,7 @@
 - Fewer false alarms: a script's own `-c`/`-e` arguments, `cmd /c npx`, `irm ... | iex`, joined emoji, Persian text, local addresses, `uvx -p`, and every way to write `allowed-tools`.
 - Reads a repo's `.codex/rules/` and the file `context.fileName` names in `~/.gemini/`. They show up as new once.
 - An `approve` left open at its prompt no longer undoes one made in another terminal.
-- `setup` and `setup --remove` go on with the other agents when one agent's settings can't be written, and exit 2. A settings file with comments still stops `setup` before it changes anything, except Gemini CLI's, which is skipped.
+- `setup` and `setup --remove` go on with the other agents when one agent's settings can't be written, and exit 2. A settings file `setup` can't rewrite (say, one with comments) is named and skipped too. If that leaves no agent, nothing is changed.
 - What git ignores in a project (a skill, command, settings or instruction file of your own) goes in your machine lock, not in `rigseal.lock`, where every clone and CI reported it as removed. **It shows up once as removed from the repo's lock and new in yours: approve it, and commit `rigseal.lock`.**
 - A skill that is a git submodule no longer differs in every worktree. It shows up once.
 - In a sparse checkout, entries that are not on your disk are kept and counted in a note. When the repo's signer list is not on your disk, `check` fails and nothing is approved.

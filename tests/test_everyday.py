@@ -103,7 +103,7 @@ def test_a_comment_in_gemini_settings_does_not_stop_setup_for_the_others(env):
     home, _ = env
     write(home / ".gemini/settings.json", '{"ui": {}} // mine')
     r = cli(env, "setup", "--no-sign")
-    assert r.exit_code == 0 and "skipped gemini-cli" in r.output and (home / ".rigseal/machine.lock").exists()
+    assert r.exit_code == 2 and "skipped gemini-cli" in r.output and (home / ".rigseal/machine.lock").exists()
     assert "rigseal hook claude-code" in (home / ".claude/settings.json").read_text()
     out = cli(env, "status").output
     assert "claude-code on" in out and "gemini-cli missing" in out

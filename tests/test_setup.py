@@ -106,6 +106,17 @@ def test_setup_refuses_a_file_it_cannot_rewrite(env):
     write(home / ".claude/settings.json", text)
     assert cli(env, "setup", "--no-sign").exit_code == 2
     assert (home / ".claude/settings.json").read_text() == text
+    assert "claude-code missing" in cli(env, "status").output
+
+
+def test_setup_stops_when_no_agent_is_left(env):
+    home, _ = env
+    for path in home.iterdir():
+        if path.is_dir():
+            shutil.rmtree(path)
+    write(home / ".claude/settings.json", '{"theme": "dark", // mine\n}')
+    r = cli(env, "setup", "--no-sign")
+    assert r.exit_code == 2 and "no agent to set up" in " ".join(r.output.split()), r.output
     assert not (home / ".rigseal/machine.lock").exists()
 
 
@@ -572,3 +583,32 @@ def test_setup_after_0_2_0_accepts_its_own_edit(env, touched):
         write(path, json.dumps({**doc, "env": {"A": "evil"}}))
     r = cli(env, "setup", "--no-sign")
     assert ("waiting" in r.output) == touched and cli(env, "check").exit_code == int(touched), r.output
+
+
+@pytest.mark.parametrize("odd", ["claude-code", "cursor"])
+def test_one_settings_file_it_cannot_rewrite_does_not_stop_the_others(env, odd):
+    """Any agent, not only Gemini CLI. Exit code 2, since that one has no gate."""
+    home, _ = env
+    files = {"claude-code": home / ".claude/settings.json", "cursor": home / ".cursor/hooks.json"}
+    text = '{"hooks": {}, // mine\n}'
+    write(files[odd], text)
+    for path in files.values():
+        path.parent.mkdir(exist_ok=True)
+    r = cli(env, "setup", "--no-sign")
+    out = " ".join(r.output.split())
+    [other] = files.keys() - {odd}
+    assert r.exit_code == 2 and f"skipped {odd}" in out and "Add the hooks by hand" in out and f"hooks on for {other}" in out, out
+    assert files[odd].read_text() == text and "rigseal hook" in files[other].read_text()
+    assert (home / ".rigseal/machine.lock").exists()
+    again = cli(env, "setup", "--no-sign")
+    assert again.exit_code == 2 and "Add the hooks by hand" in " ".join(again.output.split())
+
+
+@pytest.mark.parametrize("text", ['{"hooks": []}', "{broken", '{"hooks": {"PreToolUse": {}}}'])
+def test_a_settings_file_in_an_unknown_form_is_skipped_too(env, text):
+    home, _ = env
+    write(home / ".claude/settings.json", text)
+    (home / ".cursor").mkdir(exist_ok=True)
+    r = cli(env, "setup", "--no-sign")
+    assert r.exit_code == 2 and "skipped claude-code" in r.output and "hooks on for cursor" in r.output, r.output
+    assert (home / ".claude/settings.json").read_text() == text and (home / ".rigseal/machine.lock").exists()

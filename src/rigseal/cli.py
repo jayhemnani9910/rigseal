@@ -642,19 +642,23 @@ def setup(
     if hook_config.throwaway(shutil.which("rigseal")):
         raise _fail("this rigseal runs from a cache (uvx does that). Once the cache is cleaned, the hooks would fail and block every MCP call. Install it with `uv tool install`, see the README, then run `rigseal setup`.")
     ctx = _load_to_write(home, project)
-    try:
-        todo = [(t, events) for t in hook_config.targets(ctx.home) if (events := hook_config.missing(t))]
-    except CollectError as e:
-        raise _fail(str(e)) from e
-    skipped = False
-    for item in list(todo):
-        if why := hook_config.refuses(item[0]):
-            if item[0].agent != "gemini-cli":
-                raise _fail(why)
-            todo.remove(item)  # Gemini CLI's settings often hold comments: that must not keep the other agents unprotected
+    todo, skipped, on = [], False, False
+    for target in hook_config.targets(ctx.home):
+        try:
+            events = hook_config.missing(target)
+            why = hook_config.refuses(target) if events else None
+        except CollectError as e:
+            events, why = [], str(e)
+        if why:  # say a file with comments: that must not keep the other agents unprotected
             skipped = True
-            err.print(f"[yellow]skipped gemini-cli:[/yellow] {safe(why)}")
+            err.print(f"[yellow]skipped {target.agent}:[/yellow] {safe(why)}")
+        elif events:
+            todo.append((target, events))
+        else:
+            on = True
     fresh = ctx.machine is None
+    if skipped and not todo and not on:
+        raise _fail("that leaves no agent to set up, so nothing was changed.")
     if not todo and not fresh:
         if skipped:
             raise typer.Exit(2)
@@ -693,7 +697,7 @@ def setup(
 
     distrust(ctx)
     pending = {c.key for c in changes(ctx, repo_only=False) if c.status != "outdated"} if ctx.machine else set()  # outdated: as approved, noted by 0.2.0
-    failed = False
+    failed = skipped
     for target, _ in list(todo):
         try:
             hook_config.add(target)
