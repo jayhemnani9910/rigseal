@@ -127,20 +127,30 @@ class Lock:
             doc["repoLocks"] = {p: dict(sorted(v.items())) for p, v in sorted(self.accepted.items())}
         return json.dumps(doc, indent=2, sort_keys=False) + "\n"
 
+    def _on_disk(self) -> bytes | None:
+        try:
+            return self.path.read_bytes()
+        except OSError:
+            return None
+
     def write(self, sign: Callable[[Path], Path] | None = None) -> None:
         """Write the lock. With `sign`, a temp copy is signed first, so a failed signing leaves the old lock and .sig."""
-        text, tmp = self.to_json(), self.path.with_name(self.path.name + ".tmp")
+        text, tmp = self.to_json(), self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
+        before = self._on_disk()
         if self.path.name == REPO_LOCK_NAME and len(text) > MAX_REPO_LOCK_BYTES:  # never write a lock we would refuse to read
             raise CollectError(f"{self.path} would be over {MAX_REPO_LOCK_BYTES // 2**20} MB: this project's agent folders hold too many files to lock")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp.unlink(missing_ok=True)  # a link a repo left under this name is removed, never written through
+            for left in (tmp, self.path.with_name(self.path.name + ".tmp")):  # the second is 0.2.0's
+                left.unlink(missing_ok=True)  # a link a repo left under this name is removed, never written through
             with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666), "w", encoding="utf-8", newline="\n") as f:  # O_EXCL follows no link
                 f.write(text)
         except OSError as e:
             raise CollectError(f"cannot write {self.path}: {e}") from e
         try:
-            signature = sign(tmp) if sign else None
+            signature = sign(tmp) if sign else None  # can wait at a passphrase for minutes
+            if self._on_disk() != before:
+                raise CollectError(f"{self.path} was written by another rigseal just now. Yours was not saved: run it again")
             tmp.replace(self.path)
             if signature:
                 signature.replace(self.sig_path)

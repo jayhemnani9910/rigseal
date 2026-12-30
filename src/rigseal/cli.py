@@ -25,6 +25,7 @@ from rigseal.core import (
     AGENTS,
     Ctx,
     NotSetUp,
+    current_folder,
     distrust,
     drift,
     inventory,
@@ -95,6 +96,13 @@ def changes(ctx: Ctx, repo_only: bool) -> list[lk.Change]:
     try:
         return _changes(ctx, repo_only)
     except NotSetUp as e:
+        raise _fail(str(e)) from e
+
+
+def _paths(home: Path, project: Path | None) -> tuple[Path, Path | None]:
+    try:
+        return resolve_paths(home, project)
+    except CollectError as e:
         raise _fail(str(e)) from e
 
 
@@ -283,7 +291,7 @@ def status(
         ctx = load(home, project)
         _print_summary(ctx)
         raise typer.Exit(2 if ctx.unreadable else 0)
-    home, proj = resolve_paths(home, project)
+    home, proj = _paths(home, project)
     errors: dict[str, str] = {}
     items = inventory(home, proj, errors)
     _say_unreadable(errors)
@@ -431,7 +439,12 @@ def _require_person() -> None:
         raise _fail("this needs a person at a terminal.")
 
 
-WITHOUT_KEY = "To go on without signing, pass --no-sign."
+def _without_key(ctx: Ctx) -> str:
+    """What to do when signing fails. Once your machine lock has to be signed, going on without is a decision for good."""
+    signers = lk.rigseal_dir(ctx.home) / "allowed_signers"
+    if not signers.exists():
+        return "To go on without signing, pass --no-sign."
+    return f"Unlock the key, or load it with `ssh-add`, and run it again. To stop signing for good, delete {signers} and pass --no-sign --allow-unsigned."
 
 
 def _own_signer(ctx: Ctx, key: Path | None, no_sign: bool) -> str | None:
@@ -448,7 +461,7 @@ def _own_signer(ctx: Ctx, key: Path | None, no_sign: bool) -> str | None:
     try:
         return f'{who} namespaces="{signing.NAMESPACE}" {signing.public_key(sign_key)}\n'
     except SignError as e:
-        raise _fail(f"{e}. {WITHOUT_KEY}") from e
+        raise _fail(f"{e}. {_without_key(ctx)}") from e
 
 
 def _to_sign(ctx: Ctx, everything: bool) -> list[lk.Lock]:
@@ -535,7 +548,8 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
         machine = next((lock for lock in todo if lock.path.name != lk.REPO_LOCK_NAME), ctx.machine)
         for lock in sorted(todo, key=lambda lock: lock.path.name == lk.REPO_LOCK_NAME):  # yours first: a repo can be read-only
             _say_side_effects(ctx, lock, machine.accepted.get(ctx.repo_key, {}) if machine else {}, sign=sign_key is not None)
-            out.print(_save(lock, sign_key, who))
+            name = signing.listed_as(lk.rigseal_dir(ctx.home) / "allowed_signers", sign_key, who) if sign_key and lock.path.name != lk.REPO_LOCK_NAME else who
+            out.print(_save(lock, sign_key, name))
             if signer:  # once a signing worked: a list with no signed lock behind it would fail every later check
                 signers = lk.rigseal_dir(ctx.home) / "allowed_signers"
                 signers.parent.mkdir(parents=True, exist_ok=True)
@@ -543,7 +557,7 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
                 out.print(f"trusting your signing key in {safe(signers)}")
                 signer = None
     except SignError as e:
-        raise _fail(f"{e}. {WITHOUT_KEY}") from e
+        raise _fail(f"{e}. {_without_key(ctx)}") from e
     except CollectError as e:
         raise _fail(str(e)) from e
     if todo and sign_key is None and not no_sign and signing.inline_key(ctx.project):
@@ -615,7 +629,11 @@ def setup(
     if remove:
         _remove_hooks(home.expanduser().resolve(), yes)
         return
-    if bad := planted_lock_dir(home, project or Path.cwd()):  # the hooks would deny every MCP call
+    try:
+        bad = planted_lock_dir(home, project or current_folder())
+    except CollectError as e:
+        raise _fail(str(e)) from e
+    if bad:  # the hooks would deny every MCP call
         raise _fail(f"{bad}. Point RIGSEAL_DIR at an absolute folder outside the project.")
     if shutil.which("rigseal") is None:  # the hooks call `rigseal` by name; without it the MCP gate would silently not run
         raise _fail("`rigseal` is not on your PATH, so the hooks could not run. Install it with `uv tool install`, see the README.")
@@ -807,7 +825,7 @@ def scan(
     """Run the rules on everything your agents load, approved or not."""
     if fail_on not in (*rules.SEVERITIES, "never"):
         raise _fail("--fail-on must be high, medium, low or never")
-    home, proj = resolve_paths(home, project)
+    home, proj = _paths(home, project)
     errors: dict[str, str] = {}
     items = inventory(home, proj, errors)
     _say_unreadable(errors)

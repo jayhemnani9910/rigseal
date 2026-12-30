@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -998,3 +999,69 @@ def test_a_full_key_means_that_item_even_if_another_is_named_like_it(env):
     assert not denied(home, project) and list(pending(home, project)) == [f"claude-code/project/mcp/{DB}"]
     cli(home, project, "approve", DB, "--no-sign", "-y")  # approved already: still not the other one
     assert list(pending(home, project)) == [f"claude-code/project/mcp/{DB}"]
+
+
+# --- signing on ordinary days -----------------------------------------------------
+
+
+def test_a_work_email_in_one_repo_does_not_undo_the_other(env, tmp_path, key):
+    """Git's email can differ per repo. It says who approved, not who signs my machine lock."""
+    home, project = env
+    work = tmp_path / "work"
+    write(work / ".mcp.json", json.dumps({"mcpServers": {"w": {"command": "w"}}}))
+    subprocess.run(["git", "init", "-q", str(work)], check=True)
+    subprocess.run(["git", "-C", str(work), "config", "user.email", "me@corp.example"], check=True)
+    assert cli(home, project, "approve", "-y", "--key", str(key)).exit_code == 0
+    for repo in (work, project, work):
+        write(repo / ".claude/skills/s/SKILL.md", f"{repo} {os.urandom(4).hex()}")
+        r = cli(home, repo, "approve", "-y", "--key", str(key))
+        assert r.exit_code == 0 and "warning" not in r.output, r.output
+    for repo in (work, project):
+        assert cli(home, repo, "check").exit_code == 0, cli(home, repo, "check").output
+    assert '"signedBy": "me@example.com"' in (home / ".rigseal/machine.lock").read_text()
+    assert '"signedBy": "me@corp.example"' in (work / "rigseal.lock").read_text()
+
+
+def test_a_key_that_cannot_sign_now_does_not_lead_to_giving_up_signing(env, tmp_path):
+    home, project = env
+    locked = tmp_path / "id_locked"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(locked)], check=True)
+    assert cli(home, project, "approve", "-y", "--key", str(locked)).exit_code == 0
+    locked.unlink()  # only its public half is left, and no agent has it
+    servers(project, db="db-mcp2")
+    r = cli(home, project, "approve", "-y", "--key", f"{locked}.pub")
+    out = " ".join(r.output.split())
+    assert r.exit_code == 2 and "ssh-add" in out and "run it again" in out and "pass --no-sign." not in out
+    assert f"delete {home / '.rigseal/allowed_signers'}" in out  # the way out for good
+    (home / ".rigseal/allowed_signers").unlink()
+    assert cli(home, project, "approve", "-y", "--no-sign", "--allow-unsigned").exit_code == 0 and cli(home, project, "check").exit_code == 0
+
+
+def test_two_approves_at_their_passphrase_do_not_lose_one(env, monkeypatch, key):
+    """The second one finishes first. The one that started first must not write over it."""
+    from rigseal import lock as lk
+
+    home, project = env
+    cli(home, project, "approve", "-y", "--key", str(key))
+    path = home / ".rigseal/machine.lock"
+    slow = lk.read_lock(path)
+    names = []
+
+    def meanwhile(tmp):
+        names.append(tmp.name)
+        write(path, path.read_text().replace("db-mcp", "db-other"))
+        return tmp
+
+    with pytest.raises(lk.CollectError, match="run it again"):
+        slow.write(meanwhile)
+    assert "db-other" in path.read_text() and names[0] != "machine.lock.tmp" and [p.name for p in path.parent.glob("*.tmp*")] == []
+
+
+@pytest.mark.parametrize("command", [["check"], ["diff"], ["status"], ["scan"], ["setup", "--no-sign"], ["approve", "-y"]])
+def test_a_folder_that_was_deleted_under_you(env, tmp_path, monkeypatch, command):
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    monkeypatch.chdir(gone)
+    gone.rmdir()
+    r = run(app, [*command, "--home", str(env[0])])
+    assert r.exit_code == 2 and "folder you are in" in r.output, (r.output, r.exception)
