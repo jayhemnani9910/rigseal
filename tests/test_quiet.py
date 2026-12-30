@@ -100,3 +100,19 @@ def test_gemini_noting_that_you_saw_its_question(env):
     assert cli(env, "check").exit_code == 0
     write(settings, {"tools": {"sandbox": True}, "ide": {"hasSeenNudge": True, "enabled": True}})
     assert cli(env, "check").exit_code == 1
+
+
+def test_what_claude_code_only_shows_differently(env):
+    settings = env[0] / ".claude/settings.json"
+    write(settings, {"env": {"A": "1"}})
+    cli(env, "init", "--no-sign")
+    write(settings, {"env": {"A": "1"}, "showTurnDuration": False, "timeFormat": "24-hour", "terminalProgressBarEnabled": False, "viewMode": "focus"})
+    assert cli(env, "check").exit_code == 0
+    write(settings, {"env": {"A": "1"}, "spellcheck": {"command": "x"}})  # runs a program
+    assert cli(env, "check").exit_code == 1
+
+
+def test_claude_codes_trash_is_no_skill(env):
+    cli(env, "init", "--no-sign")
+    write(env[0] / ".claude/skills/.trash/2026-12-30/notes/SKILL.md", "x")
+    assert cli(env, "check").exit_code == 0

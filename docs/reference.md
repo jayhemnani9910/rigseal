@@ -109,7 +109,7 @@ Adding these by hand changes your settings, so approve once afterwards. After `s
 |---|---|
 | all but `hook` | `-p`, `--project <dir>`: the project to look at (default: the repo you are in) |
 | `status` | `--all` lists every item, `--json` |
-| `scan` | `--fail-on high\|medium\|low`, `--all` (low findings too), `--json`, `--sarif` |
+| `scan` | `--fail-on high\|medium\|low\|never`, `--all` (low findings too), `--json`, `--sarif` |
 | `diff` | `--repo` (only `rigseal.lock`), `--files` (every file of a changed plugin), `--json` |
 | `check` | `--repo`, `--require-signature`, `--allowed-signers <file>`, `--json`, `--sarif` |
 | `approve` | `--key <SSH key>`, `--no-sign`, `--allow-unsigned`, `-y`, `--yes` |

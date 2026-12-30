@@ -4,7 +4,7 @@
 
 **Upgrade everyone on a team and the Action's tag together:** 0.2.0 doesn't know the new entries in `rigseal.lock`, reports them as changed and denies calls to npx/uvx servers in it. If you sign the lock, whoever signs goes first: they run `rigseal approve` and commit.
 
-**Going back to 0.2.0:** run `rigseal setup --remove` with this version first, since 0.2.0 can't run or remove the Gemini CLI and Copilot hooks. Then run `setup` and `approve` with 0.2.0.
+**Going back to 0.2.0:** run `rigseal setup --remove` with this version first, since 0.2.0 can't run or remove the Gemini CLI and Copilot hooks. Then run `setup` with 0.2.0, and `approve` once in each repo with a `rigseal.lock`.
 
 - A `rigseal.lock` that comes with a clone or a pull no longer counts as approved by itself. The machine lock remembers which entries you accepted; new or changed ones are pending, and their MCP servers denied, until you run `rigseal approve`. A teammate's signature doesn't replace that. **After upgrading, run `rigseal approve` once in each repo that has a `rigseal.lock`.**
 - Gemini CLI: rigseal reads its settings, MCP servers, extensions, skills, commands, agents, policies and `GEMINI.md`, and `rigseal setup` adds a hook that denies calls to a changed server.
@@ -26,6 +26,8 @@
 - A deleted skill no longer comes back as "added" because its `__pycache__` or an empty folder stayed.
 - More scripts are found: behind a hook that sets `cwd`, Devin's `.devin/hooks.v1.json`, Codex's `commandWindows`, inside `bash -c '...'`, and after a variable set in the same line. One named by an absolute path goes in your machine lock, so clones and CI agree. They show up as new once.
 - The advice for a merge conflict now also works when only `rigseal.lock.sig` conflicts, and the first `setup` in a clone names only the servers it allows and says what waits.
+- GitHub Action: names from a pull request can't act as commands in the job log, and with several locks in one repo (`working-directory`) each has its own comment, code scanning category and right file paths.
+- More of Claude Code's settings that only change looks are no drift, nor is its `skills/.trash`.
 - A running Claude Code no longer makes its installed plugins look changed.
 - Fewer false alarms: a script's own `-c`/`-e` arguments, `cmd /c npx`, `irm ... | iex`, joined emoji, Persian text, local addresses, `uvx -p`, and every way to write `allowed-tools`.
 - Reads a repo's `.codex/rules/` and the file `context.fileName` names in `~/.gemini/`. They show up as new once.

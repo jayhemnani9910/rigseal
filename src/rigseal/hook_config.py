@@ -52,6 +52,11 @@ def _full(command: str) -> str:
     return shlex.quote(program) + command.removeprefix("rigseal")
 
 
+def throwaway(program: str | None) -> bool:
+    """In a cache, which tools mark with CACHEDIR.TAG. uv marks each venv too, so only the folders above that one count."""
+    return bool(program) and any((folder / "CACHEDIR.TAG").exists() for folder in Path(program).parents[2:])
+
+
 def targets(home: Path) -> list[Target]:
     """One target per agent that is installed, which means its folder exists."""
     found = _targets(home)

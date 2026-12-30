@@ -409,3 +409,18 @@ def test_a_later_setup_and_copilots_own_file_survive_read_only_folders(env):
         assert all("copilot" in c["key"] for c in json.loads(cli(env, "diff", "--json").stdout))  # the others are settled
     finally:
         folder.chmod(0o755)
+
+
+def test_setup_from_uvx_says_to_install_first(env, monkeypatch, tmp_path):
+    """uvx runs rigseal out of a cache. Hooks that point there break when it is cleaned, and then every MCP call is denied."""
+    home, _ = env
+    write(tmp_path / "uv/CACHEDIR.TAG", "x")
+    write(tmp_path / "uv/archive-v0/abc/CACHEDIR.TAG", "x")
+    monkeypatch.setattr(cli_module.shutil, "which", lambda _: str(tmp_path / "uv/archive-v0/abc/bin/rigseal"))
+    before = (home / ".claude/settings.json").read_text()
+    r = cli(env, "setup", "--no-sign")
+    assert r.exit_code == 2 and "uv tool install" in r.output
+    assert (home / ".claude/settings.json").read_text() == before
+    write(tmp_path / "proj/.venv/CACHEDIR.TAG", "x")  # uv marks every venv it makes; this one stays
+    monkeypatch.setattr(cli_module.shutil, "which", lambda _: str(tmp_path / "proj/.venv/bin/rigseal"))
+    assert cli(env, "setup", "--no-sign").exit_code == 0

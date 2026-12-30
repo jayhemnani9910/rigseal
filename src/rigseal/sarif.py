@@ -56,6 +56,8 @@ def report(
     signature_problems: list[str] | None = None,
 ) -> dict:
     paths = {item_key(i): i.path for i in items}
+    top = next((f for f in (project, *project.parents) if (f / ".git").exists()), project) if project else None  # GitHub reads paths from there
+    repo_lock = _uri(str(project / REPO_LOCK_NAME), None, top) if project else REPO_LOCK_NAME
     results = []
     for f in findings:
         results.append(
@@ -63,7 +65,7 @@ def report(
                 "ruleId": f.rule,
                 "level": LEVELS[f.severity],
                 "message": {"text": f"{f.key}: {f.message}"},
-                "locations": [_location(_uri(paths.get(f.key, f.key), f.file, project))],
+                "locations": [_location(_uri(paths.get(f.key, f.key), f.file, top))],
                 "properties": {"item": f.key, "severity": f.severity},
             }
         )
@@ -74,12 +76,12 @@ def report(
                 "ruleId": "DRIFT",
                 "level": "error",
                 "message": {"text": f"{c.key} {STATUS.get(c.status, f'{c.status} since last approve')} ({c.lock} lock)" + (f": {detail}" if detail else "")},
-                "locations": [_location(_uri(paths.get(c.key, c.key), None, project))],
+                "locations": [_location(_uri(paths.get(c.key, c.key), None, top))],
                 "properties": {"item": c.key, "status": c.status},
             }
         )
     for problem in signature_problems or []:
-        results.append({"ruleId": "SIGNATURE", "level": "error", "message": {"text": problem}, "locations": [_location("machine.lock" if "machine.lock" in problem else REPO_LOCK_NAME)]})
+        results.append({"ruleId": "SIGNATURE", "level": "error", "message": {"text": problem}, "locations": [_location("machine.lock" if "machine.lock" in problem else repo_lock)]})
     used = sorted({r["ruleId"] for r in results}, key=lambda r: (r[1:].isdigit(), int(r[1:]) if r[1:].isdigit() else 0, r))
     return {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
