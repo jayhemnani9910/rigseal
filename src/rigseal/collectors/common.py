@@ -72,7 +72,7 @@ def files_matching(agent: str, root: Path, suffix: str, kind: str, scope: str, w
 
 def file_names(names: object) -> set[str]:
     """Names of files below a folder, from a config: none that leave it."""
-    return {Path(n).as_posix() for n in (names if isinstance(names, list) else []) if isinstance(n, str) and Path(n).parts and not Path(n).is_absolute() and ".." not in Path(n).parts}
+    return {Path(n).as_posix() for n in (names if isinstance(names, list) else []) if isinstance(n, str) and Path(n).parts and not Path(n).anchor and ".." not in Path(n).parts}
 
 
 def named_files(agent: str, project: Path, shared: set[str], mine: set[str]) -> list[Item]:

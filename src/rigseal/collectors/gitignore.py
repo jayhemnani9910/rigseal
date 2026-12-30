@@ -35,14 +35,15 @@ def tracked(project: Path, pattern: str) -> set[str]:
 
 def follow_links(item: Item, within: Path | None) -> None:
     """A link inside a skill counts with what it points at, not only by its target's name. Only one level deep, and in a
-    project (`within`) only when it stays inside. A target in the skill's own folder is hashed there already."""
+    project (`within`) only when it stays inside. A target in the skill's own folder is hashed there already, and one the
+    skill lies in would hold the lock itself."""
     root, changed = os.path.realpath(item.path), False
     for f in item.files:
         path = Path(item.path, f.path)
         if not path.is_symlink():
             continue
         real = Path(os.path.realpath(path))
-        if real.is_relative_to(root) or (within and not real.is_relative_to(os.path.realpath(within))):
+        if real.is_relative_to(root) or Path(root).is_relative_to(real) or (within and not real.is_relative_to(os.path.realpath(within))):
             continue
         if real.is_dir():
             tree = hash_tree(real, ignored_in(real) if within else frozenset())
@@ -86,9 +87,9 @@ def drop_ignored(items: list[Item], project: Path) -> None:
             tree = hash_tree(Path(item.path), ignored_in(Path(item.path)))  # nothing to skip: the same scan again, from memory
             if any(not f.path.endswith(".git/*") for f in tree.files):
                 item.files, item.sha256 = [FileHash(f.path, f.sha256) for f in tree.files], tree.sha256
-                follow_links(item, project)
                 if not tree.truncated:
                     del item.details["truncated"]
+                follow_links(item, project)  # can set it again
         if item.scope == "project" and item.files and os.path.isdir(item.path):
             trees[id(item)] = {f.path: os.path.join(item.path, f.path) for f in item.files if not f.path.endswith(".git/*")}
     gone = ignored(project, [(Path(i.path), list(trees[id(i)].values())) for i in items if id(i) in trees])

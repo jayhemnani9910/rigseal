@@ -28,6 +28,7 @@ RISKY_SETTINGS_KEYS = (
     "subagentStatusLine",
     "fileSuggestion",
     "awsAuthRefresh",
+    "awsCredentialExport",
     "gcpAuthRefresh",
     "otelHeadersHelper",
 )
