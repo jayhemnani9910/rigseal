@@ -253,8 +253,11 @@ def test_signer_list_is_written_only_once_signing_worked(env, tmp_path, monkeypa
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "dev@example.com", "-f", str(key)], check=True)
     key.unlink()  # only the public half is left, and no ssh-agent holds the private one
     monkeypatch.delenv("SSH_AUTH_SOCK", raising=False)
+    before = {p: p.read_bytes() for p in home.rglob("*.json")}
     r = cli(env, "setup", "--key", str(key) + ".pub")
     assert r.exit_code == 2 and not (home / ".rigseal/allowed_signers").exists()
+    # Hooks without a machine lock would deny every MCP call.
+    assert {p: p.read_bytes() for p in home.rglob("*.json")} == before and "took the hooks out again" in " ".join(r.output.split())
     assert cli(env, "setup", "--no-sign").exit_code == 0
     assert cli(env, "check").exit_code == 0
 
@@ -424,3 +427,15 @@ def test_setup_from_uvx_says_to_install_first(env, monkeypatch, tmp_path):
     write(tmp_path / "proj/.venv/CACHEDIR.TAG", "x")  # uv marks every venv it makes; this one stays
     monkeypatch.setattr(cli_module.shutil, "which", lambda _: str(tmp_path / "proj/.venv/bin/rigseal"))
     assert cli(env, "setup", "--no-sign").exit_code == 0
+
+
+def test_setup_stopped_before_the_lock_is_written_leaves_no_hooks(env, monkeypatch):
+    home, _ = env
+    before = (home / ".claude/settings.json").read_bytes()
+
+    def stop(*_):
+        raise KeyboardInterrupt  # Ctrl-C at the passphrase
+
+    monkeypatch.setattr("rigseal.cli._save", stop)
+    assert cli(env, "setup", "--no-sign").exit_code != 0
+    assert (home / ".claude/settings.json").read_bytes() == before

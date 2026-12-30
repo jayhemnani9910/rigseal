@@ -614,10 +614,12 @@ def setup(
     distrust(ctx)
     pending = {c.key for c in changes(ctx, repo_only=False)} if ctx.machine else set()
     failed = False
+    before: dict[Path, bytes | None] = {}
     for target, _ in list(todo):
         try:
+            before[target.path] = target.path.read_bytes() if target.path.exists() else None
             hook_config.add(target)
-        except CollectError as e:  # keep going: hooks without a machine lock would deny every MCP call
+        except (CollectError, OSError) as e:  # keep going: hooks without a machine lock would deny every MCP call
             err.print(f"[red]error:[/red] no hooks for {target.agent}: {safe(e)}")
             todo = [(t, events) for t, events in todo if t is not target]
             failed = True
@@ -631,17 +633,36 @@ def setup(
             raise typer.Exit(2)
         return
 
-    ctx = load(home, project)  # the settings just changed, and the lock must include the new hooks
-    keys = None
-    if ctx.repo:
-        distrust(ctx)
-        keys = set(ctx.current.machine) | set(ctx.current.local)
-        keys |= set(ctx.current.repo) - left - {c.key for c in changes(ctx, repo_only=True)}
-    _run_approve(ctx, keys, key, no_sign, allow_unsigned=True)
+    try:
+        ctx = load(home, project)  # the settings just changed, and the lock must include the new hooks
+        keys = None
+        if ctx.repo:
+            distrust(ctx)
+            keys = set(ctx.current.machine) | set(ctx.current.local)
+            keys |= set(ctx.current.repo) - left - {c.key for c in changes(ctx, repo_only=True)}
+        _run_approve(ctx, keys, key, no_sign, allow_unsigned=True)
+    except BaseException:  # a key that can't sign now, or Ctrl-C at its passphrase
+        if todo and not lk.machine_lock_path(ctx.home).exists():
+            _put_back({t.path: before[t.path] for t, _ in todo})
+        raise
     if left:
         out.print(f"{len(left)} change(s) are waiting: look with `rigseal diff`, accept with `rigseal approve`.")
     if failed:
         raise typer.Exit(2)
+
+
+def _put_back(before: dict[Path, bytes | None]) -> None:
+    """Hooks without a machine lock would deny every MCP call."""
+    try:
+        for path, content in before.items():
+            if content is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_bytes(content)
+    except OSError as e:
+        err.print(f"[red]error:[/red] {safe(e)}. No lock was written, so the hooks would block every MCP call: run `rigseal setup --remove`.")
+        return
+    err.print("No lock was written, so rigseal took the hooks out again. Run `rigseal setup` once the key can sign, or with `--no-sign`.")
 
 
 def _approve_own_hooks(home: Path, project: Path | None, files: set[Path], pending: set[str], key: Path | None, no_sign: bool) -> None:
