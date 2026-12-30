@@ -7,8 +7,7 @@ from functools import partial
 from pathlib import Path
 
 from rigseal.collectors import common
-from rigseal.collectors.gitignore import tracked
-from rigseal.model import Item, hashing, tree_digest
+from rigseal.model import Item, tree_digest
 from rigseal.readers import read_json
 
 AGENT = "claude-code"
@@ -78,7 +77,7 @@ def collect(home: Path, project: Path | None) -> list[Item]:
         items += mcp_items((read_json(mcp_json) or {}).get("mcpServers"), "project", mcp_json)
         items += skill_dirs(pc / "skills", "project", within=project)
         items += _skill_plugins(pc / "skills", "project", within=project)
-        items += _package_skills(project)
+        items += common.package_skills(project, ".claude", partial(skill_dirs, scope="project", within=project))
         items += files_matching(pc / "commands", ".md", "command", "project", within=project)
         items += files_matching(pc / "agents", ".md", "agent", "project", within=project)
         items += files_matching(pc / "rules", ".md", "rule", "project", within=project)
@@ -195,21 +194,6 @@ def _source(root: Path, name: str) -> tuple[str, tuple[Path, object]] | None:
     if not isinstance(at, str) or Path(at).is_absolute() or ".." in Path(at).parts or not (Path(base) / at).is_dir():
         return None
     return str((Path(base) / at).resolve()), (listing, entry)
-
-
-def _package_skills(project: Path) -> list[Item]:
-    """Skills in the packages of a monorepo: a session started at the top loads them once Claude works on files there."""
-    if not hashing():
-        return []
-    # git lists a link, not what is behind it: the folder itself or one above it can be the link.
-    found = tracked(project, ":(glob)*/**/.claude/skills/**", ":(glob)*/**/.claude/skills", ":(glob)*/**/.claude")
-    packages = {(p + "/").split("/.claude/", 1)[0] for p in found if not p.startswith(".claude/")}
-    items = []
-    for package in sorted(packages):
-        for item in skill_dirs(project / package / ".claude" / "skills", "project", within=project):
-            item.name = f"{package}/{item.name}"
-            items.append(item)
-    return items
 
 
 def _skill_plugins(root: Path, scope: str, within: Path | None = None) -> list[Item]:

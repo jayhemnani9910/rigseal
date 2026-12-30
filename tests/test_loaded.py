@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 
 from rigseal.cli import app
 from rigseal.collectors import claude_code, codex, gemini
+from rigseal.core import inventory
 from rigseal.rules import scan
 
 
@@ -115,6 +116,19 @@ def test_saved_workflows(env, where):
     file = env[where] / ".claude/workflows/ship.js"
     write(file, "x")
     assert "workflow/ship" in seen(env, lambda: write(file, "y"))
+
+
+@pytest.mark.parametrize("folder, agent", [(".cursor/skills", "cursor"), (".agents/skills", "shared")])
+def test_other_agents_skills_in_the_packages_of_a_monorepo(env, folder, agent):
+    """Cursor picks up both folders anywhere in the repository."""
+    skill = env[1] / f"packages/api/{folder}/deploy/SKILL.md"
+    write(env[1] / folder / "top/SKILL.md", "x")
+    write(skill, "x")
+    write(env[1] / f"node_modules/p/{folder}/n/SKILL.md", "x")
+    write(env[1] / ".gitignore", "node_modules/\n")
+    found = {(i.scope, i.name) for i in inventory(*env) if i.agent == agent and i.kind == "skill"}
+    assert found == {("project", "top"), ("project", "packages/api/deploy")}
+    assert "packages/api/deploy" in seen(env, lambda: write(skill, "y"))
 
 
 def test_skills_in_the_packages_of_a_monorepo(env):
