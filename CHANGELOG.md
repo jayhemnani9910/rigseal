@@ -53,7 +53,7 @@
 - Fewer false alarms: a script's own `-c`/`-e` arguments, `cmd /c npx`, `irm ... | iex`, joined emoji, Persian text, local addresses, `uvx -p`, and every way to write `allowed-tools`.
 - Reads a repo's `.codex/rules/` and the file `context.fileName` names in `~/.gemini/`. They show up as new once.
 - An `approve` left open at its prompt no longer undoes one made in another terminal.
-- `setup` and `setup --remove` go on with the other agents when one agent's settings can't be written, and exit 2. A settings file with comments still stops `setup` before it changes anything, except Gemini CLI's, which is skipped.
+- `setup` and `setup --remove` go on with the other agents when one agent's settings can't be written, and exit 2. A settings file `setup` can't rewrite (say, one with comments) is named and skipped too. If that leaves no agent, nothing is changed.
 - What git ignores in a project (a skill, command, settings or instruction file of your own) goes in your machine lock, not in `rigseal.lock`, where every clone and CI reported it as removed. **It shows up once as removed from the repo's lock and new in yours: approve it, and commit `rigseal.lock`.**
 - A skill that is a git submodule no longer differs in every worktree. It shows up once.
 - In a sparse checkout, entries that are not on your disk are kept and counted in a note. When the repo's signer list is not on your disk, `check` fails and nothing is approved.
@@ -72,9 +72,9 @@
 - A merge conflict in `rigseal.lock` gets a message that says what to do.
 - `setup` accepts the hooks it adds itself, so there is no second approve.
 - `approve` no longer asks for a signing key when only the machine lock changes and the signed lock is the repo's.
-- Upgrading rigseal no longer makes the hooks report or deny items whose files did not change. Drift is the file hash plus the facts it doesn't cover (a link target, enabled).
+- From this version on, an upgrade of rigseal doesn't make the hooks report or deny items whose files did not change. Drift is the file hash plus the facts it doesn't cover (a link target, enabled).
 - `check` fails when a lock describes an item wrongly: right hash, but made-up or outdated capabilities, details or file list (`outdated`). A pull request could use that to look harmless. `rigseal approve` writes the entry again.
-- `setup` goes on when it can't rewrite one agent's settings file (say, one with comments). It names the file, sets up the other agents and exits with code 2. Before, it stopped for all.
+- A settings file with a NUL character in a key is refused, as no agent needs one.
 
 ## 0.2.0 (2026-12-14)
 

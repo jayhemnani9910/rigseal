@@ -211,7 +211,7 @@ def _with_unaccepted(ctx: Ctx, found: list[lk.Change]) -> list[lk.Change]:
 
 
 def drift(ctx: Ctx) -> tuple[list[lk.Change], str | None]:
-    """All drift, for hooks and watch. Without a machine lock rigseal is not set up: nothing is checked, a note says so.
+    """All drift, for hooks and watch. Without a machine lock there is nothing to compare with: a note says so, and the gate denies.
     Entries whose bytes are as approved and only their recorded details are outdated are left to `check` and `diff`."""
     if ctx.machine is None:
         return [], f"rigseal is not set up (no {lk.machine_lock_path(ctx.home)}); run `rigseal setup`."

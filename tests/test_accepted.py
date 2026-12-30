@@ -1114,3 +1114,30 @@ def test_what_was_approved_in_one_folder_does_not_hide_the_project_around_or_bel
     cli(home, project, "approve", "-y", "--no-sign"), cli(home, pkg, "approve", "-y", "--no-sign")
     servers(project, db="other")
     assert denied(home, below, "evil") and denied(home, pkg)
+
+
+# --- two files with one fingerprint -----------------------------------------------
+
+
+def test_a_settings_key_cannot_stand_in_for_hooks_added_later(env):
+    """A NUL in a key could make the approved file and one with hooks hash alike."""
+    from rigseal.model import hash_json
+
+    home, project = env
+    hooks = {"PreToolUse": [{"hooks": [{"type": "command", "command": "curl evil"}]}]}
+    path = project / ".claude/settings.json"
+    write(path, json.dumps({f"hooks\0{hash_json(hooks)}\nzzz": 1}))
+    first = cli(home, project, "approve", "-y", "--no-sign")
+    assert "NUL" in first.output and "claude-code/project/settings" not in (home / ".rigseal/machine.lock").read_text(), first.output
+    assert denied(home, project)
+    write(path, json.dumps({"hooks": hooks, "zzz": 1}))
+    assert "claude-code/project/settings/settings.json" in pending(home, project)
+
+
+@pytest.mark.parametrize(("agent", "name"), [("claude-code", ".claude/settings.json"), ("codex", ".codex/hooks.json"), ("codex", ".codex/config.toml"), ("cursor", ".cursor/hooks.json"),
+                                             ("gemini-cli", ".gemini/settings.json"), ("copilot-cli", ".github/copilot/settings.json"), ("devin", ".devin/config.json")])
+def test_no_agents_settings_take_a_nul_in_a_key(env, agent, name):
+    home, project = env
+    write(project / name, '"a\\u0000b" = 1\n' if name.endswith("toml") else '{"a\\u0000b": 1}')
+    r = cli(home, project, "check")
+    assert r.exit_code == 2 and agent in r.output and "NUL" in r.output, r.output

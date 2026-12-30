@@ -1,6 +1,7 @@
-"""Agent hooks: check drift when Claude Code or Cursor starts a session, reloads config, or calls an MCP tool.
+"""Agent hooks: what to answer when an agent starts a session, reloads config, or calls an MCP tool.
 
-Each function takes the hook's stdin JSON and the current drift, and returns (stdout JSON or None, exit code).
+Each agent's function takes the hook's stdin JSON and the current drift, and returns (stdout JSON or None, exit code);
+Copilot's also returns a line for stderr.
 Drift on an MCP server denies calls to that server. Other drift is reported, not blocked, except that Claude Code's
 ConfigChange keeps a drifted settings or skill file out of the running session.
 """
