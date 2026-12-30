@@ -419,3 +419,10 @@ def test_codex_reads_a_cursor_plugins_manifest(env):
     plugin = env[0] / ".codex/plugins/cache/mk/p/1.0"
     write(plugin / ".cursor-plugin/plugin.json", servers(db="node"))
     assert mcp(codex.collect(*env)) == {"p:db": "node"}
+
+
+@pytest.mark.parametrize("doc", [{"servers": {"gh": {"url": "https://x.io/mcp"}}}, {"servers": {}}, {"mcpServers": None, "_meta": {"a": 1}}, {"inputs": [], "mcp": {"servers": {}}}])
+def test_a_project_mcp_file_of_another_program(env, doc):
+    """Visual Studio keeps its servers in the same file, under `servers`."""
+    write(env[1] / ".mcp.json", doc)
+    assert mcp(claude_code.collect(*env)) == {}
