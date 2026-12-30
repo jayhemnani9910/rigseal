@@ -262,3 +262,90 @@ def test_gemini_call_command_and_your_own_loop_file(env):
 
     out = seen(env, change)
     assert "tools/call.sh" in out and "loop.md" in out
+
+
+# --- links and packages, second look -------------------------------------------------
+
+
+def git(folder: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(folder), "-c", "user.name=x", "-c", "user.email=x@x", *args], check=True, capture_output=True)
+
+
+@pytest.mark.parametrize("linked", [".claude/skills/lint", ".claude/skills", ".claude"])
+@pytest.mark.parametrize("added", [True, False])
+def test_a_linked_skill_in_a_package(env, linked, added):
+    package = env[1] / "packages/web"
+    real = package / ".agents" / Path(".claude/skills/lint").relative_to(Path(linked).parent if linked != ".claude" else ".")
+    write(real / "SKILL.md", "x")
+    (package / linked).parent.mkdir(parents=True, exist_ok=True)
+    (package / linked).symlink_to(package / ".agents" / Path(linked).name if linked != ".claude" else package / ".agents/.claude")
+    if added:
+        git(env[1], "add", "-A")
+    assert "packages/web/lint" in seen(env, lambda: write(real / "SKILL.md", "y"))
+
+
+def test_a_sparse_checkout_leaves_the_other_packages_alone(env, tmp_path):
+    home, repo = env
+    for name in ("api", "web"):
+        write(repo / f"packages/{name}/.claude/skills/deploy/SKILL.md", "x")
+    cli(env, "init", "--no-sign")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "x")
+    lock = json.loads((repo / "rigseal.lock").read_text())["items"]
+    git(repo, "sparse-checkout", "set", "--cone", "packages/web")
+    assert not (repo / "packages/api").exists()
+    r = cli(env, "check")
+    assert r.exit_code == 0, r.output
+    write(repo / "packages/web/.claude/skills/deploy/SKILL.md", "y")
+    cli(env, "approve", "-y", "--no-sign")
+    after = json.loads((repo / "rigseal.lock").read_text())["items"]
+    api = "claude-code/project/skill/packages/api/deploy"
+    assert after[api] == lock[api] and after.keys() == lock.keys()
+    git(repo, "sparse-checkout", "disable")
+    write(repo / "packages/api/.claude/skills/deploy/SKILL.md", "evil")
+    assert cli(env, "check").exit_code == 1
+
+
+def test_codex_instructions_in_the_home_folder(env):
+    write(env[0] / ".codex/config.toml", 'model_instructions_file = "~/notes/base.md"\n')
+    write(env[0] / "notes/base.md", "x")
+    assert "base.md" in seen(env, lambda: write(env[0] / "notes/base.md", "y"))
+
+
+def test_ignored_files_behind_a_linked_rules_folder(env):
+    write(env[1] / ".gitignore", "node_modules/\ndraft.md\n")
+    for name in ("style.md", "draft.md", "node_modules/p/README.md", "sub/draft.md", "sub/b.md"):
+        write(env[1] / "docs" / name, "x")
+    (env[1] / ".claude/rules").mkdir(parents=True)
+    (env[1] / ".claude/rules/docs").symlink_to("../../docs")
+    assert names(claude_code.collect(*env), "rule") == {("project", "docs/style"), ("project", "docs/sub/b")}
+
+
+def test_many_links_to_one_file_read_it_once(env, monkeypatch):
+    from rigseal import core, model
+
+    write(env[1] / "d/big", "x")
+    write(env[1] / ".claude/skills/s/SKILL.md", "x")
+    for n in range(50):
+        (env[1] / f".claude/skills/s/f{n}").symlink_to("../../../d/big")
+        (env[1] / f".claude/skills/s/d{n}").symlink_to("../../../d")
+    opened, real = [], Path.open
+
+    def count(self, *a, **k):
+        if self.name == "big":
+            opened.append(self)
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(model.Path, "open", count)
+    core.inventory(*env)
+    assert len(opened) == 1
+
+
+def test_very_deep_rule_folders(env):
+    deep = env[0] / ".claude/rules"
+    deep.mkdir(parents=True)
+    for _ in range(1200):
+        deep = deep / "d"
+        deep.mkdir()
+    write(deep / "a.md", "x")
+    assert len(names(claude_code.collect(*env), "rule")) == 1

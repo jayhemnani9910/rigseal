@@ -155,7 +155,9 @@ def print_changes(found: list[lk.Change], findings: dict[str, list[Finding]], al
         elif c.status != "changed":
             continue
         groups = (("changed", c.files_changed), ("new" if kind == "settings" else "new file", c.files_added), ("gone", c.files_removed))
-        if kind == "plugin" and not all_files:  # a plugin update touches many files; what it can now do matters more
+        if kind == "settings" and c.files_removed == [c.key.rsplit("/", 1)[-1]]:
+            out.print(f"    An older rigseal recorded this file as a whole, so what changed can't be told. It sets: {safe(', '.join(c.files_added)) or 'nothing that counts'}")
+        elif kind == "plugin" and not all_files:  # a plugin update touches many files; what it can now do matters more
             counts = ", ".join(f"{len(files)} {label}" for label, files in groups if files)
             if counts:
                 out.print(f"    files: {counts} [dim](`rigseal diff --files` lists them)[/dim]")

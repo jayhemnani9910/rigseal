@@ -95,6 +95,8 @@ Copilot CLI and VS Code agent mode, in a file of their own, `~/.copilot/hooks/ri
 
 It denies with exit code 2, which both understand. Copilot names a tool `<server>-<tool>`, so a changed server `a` also holds back an unchanged one named `a-b`. VS Code's older "Local" agent uses the name a server gives itself, so there every MCP call is denied while a server has changed. Neither has a fail-closed setting: a hook that times out lets the call through. In VS Code, `chat.useHooks` set to false turns hooks off, and `rigseal status` doesn't see that. This gate follows the documentation and VS Code's source; it was not tried in a live session.
 
+**Moving or renaming a repo's folder** asks for its approval again: approvals are remembered per folder.
+
 **Two accounts of one agent** (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`): rigseal checks the one your shell points at, and `setup` and `setup --remove` only touch that one, so run them once per account. Give each account its own machine lock by setting `RIGSEAL_DIR` next to it, or approving one account makes the other's servers show as changed.
 
 `rigseal status` says so when a setting of yours turns an agent's hooks off (`disableAllHooks` in Claude Code and Copilot, `features.hooks` in Codex, `hooksConfig` in Gemini CLI). A repo that does it is flagged by R3.

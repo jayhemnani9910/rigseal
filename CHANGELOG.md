@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**Upgrade everyone on a team and the Action's tag together:** 0.2.0 doesn't know the new entries in `rigseal.lock` and reports them as changed. If you sign the lock, whoever signs goes first: they run `rigseal approve` and commit.
+**Upgrade everyone on a team and the Action's tag together:** 0.2.0 doesn't know the new entries in `rigseal.lock`, reports them as changed and denies calls to npx/uvx servers in it. If you sign the lock, whoever signs goes first: they run `rigseal approve` and commit.
 
 **Going back to 0.2.0:** run `rigseal setup --remove` with this version first, since 0.2.0 can't run or remove the Gemini CLI and Copilot hooks. Then run `setup` and `approve` with 0.2.0.
 
@@ -13,7 +13,7 @@
 - Devin, called Windsurf until June 2026: rigseal reads its MCP servers, hooks, skills, rules and workflows, in the new and the old folders. Changes are tracked, not blocked.
 - `status` says when a setting turns an agent's hooks off, which also turns rigseal's gate off. R3 flags a repo that does it (`disableAllHooks`, `features.hooks`, `hooksConfig`).
 - Teams that sign: approving a teammate's signed lock no longer makes it invalid on your machine. A signer missing from your `~/.rigseal/allowed_signers` means "approve it once", not "bad signature".
-- Settings files are compared key by key. Changing the theme or model, or an agent rewriting the same settings, is no longer a change; neither is Codex noting that you trusted a hook or a folder, or git activity inside a skill that is a checkout. **Settings files, npx/uvx servers and skills with a `.git` folder show up once after the upgrade: approve them, and commit `rigseal.lock`.**
+- Settings files are compared key by key. Changing the theme, model, effort or speed, or an agent rewriting the same settings, is no longer a change; neither is Codex noting that you trusted a hook or a folder, or git activity inside a skill that is a checkout. **Settings files, npx/uvx servers and skills with a `.git` folder show up once after the upgrade: approve them, and commit `rigseal.lock`.**
 - `diff` and `approve` show what a server runs (program, package and version, host, env names), before and after, and which settings keys changed.
 - After a pull, `diff` shows what changed since you approved it on this machine.
 - Files git ignores inside a project's skill (`__pycache__`, `node_modules`) no longer count: CI and teammates don't have them.
@@ -24,6 +24,7 @@
 - Changes that went unnoticed: linked folders inside `rules/`, `commands/` and `agents/`, links inside a skill, Claude Code's saved workflows, skills in the packages of a monorepo, scripts behind `fileSuggestion`, `subagentStatusLine`, `gcpAuthRefresh` and Gemini's `discoveryCommand`, and instruction files named in Codex's and Gemini's config. **`check` can show these as new once.** An instruction file only your own config names now goes in your machine lock, not the repo's.
 - In a container where the repo belongs to another user, git-ignored files no longer count. Without git, rigseal says that they do.
 - A deleted skill no longer comes back as "added" because its `__pycache__` or an empty folder stayed.
+- A running Claude Code no longer makes its installed plugins look changed.
 - Fewer false alarms: a script's own `-c`/`-e` arguments, `cmd /c npx`, `irm ... | iex`, joined emoji, Persian text, local addresses, `uvx -p`, and every way to write `allowed-tools`.
 - Reads a repo's `.codex/rules/` and the file `context.fileName` names in `~/.gemini/`. They show up as new once.
 - An `approve` left open at its prompt no longer undoes one made in another terminal.

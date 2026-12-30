@@ -1,0 +1,92 @@
+"""What agents and people do all day must not show up as a change."""
+
+import json
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from rigseal.cli import app
+from rigseal.collectors import claude_code
+
+
+def write(path: Path, content) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content if isinstance(content, str) else json.dumps(content))
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("RIGSEAL_NONINTERACTIVE", "1")
+    (tmp_path / "home").mkdir()
+    (tmp_path / "repo").mkdir()
+    return tmp_path / "home", tmp_path / "repo"
+
+
+def cli(env, *args):
+    return CliRunner().invoke(app, [*args, "--home", str(env[0]), "-p", str(env[1])])
+
+
+@pytest.fixture
+def plugin(env):
+    folder = env[0] / ".claude/plugins/cache/mk/p/1"
+    write(folder / "skills/s/SKILL.md", "x")
+    record = {"installPath": str(folder), "version": "1", "entryDeclarations": {"strict": True, "sourceIsExternal": True}}
+    write(env[0] / ".claude/plugins/installed_plugins.json", {"plugins": {"p@mk": [record]}})
+    return folder
+
+
+def test_a_running_claude_code_marks_its_plugins(env, plugin):
+    """It writes .in_use/<pid> into each plugin and removes it when it ends."""
+    cli(env, "init", "--no-sign")
+    write(plugin / ".in_use/4242", "")
+    assert cli(env, "check").exit_code == 0
+
+
+def test_a_folder_of_that_name_deeper_down_counts(env, plugin):
+    cli(env, "init", "--no-sign")
+    write(plugin / "skills/s/.in_use/run.sh", "x")
+    assert cli(env, "check").exit_code == 1
+
+
+def test_an_install_record_without_content_is_no_item(env, plugin):
+    assert {i.kind for i in claude_code.collect(*env)} == {"plugin"}
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"modelSettings": {"some-model": {"effortLevel": "high"}}},
+        {"fastMode": True},
+        {"tui": "fullscreen"},
+        {"voice": {"enabled": True}},
+        {"voiceEnabled": True},
+    ],
+)
+def test_claude_code_menus(env, extra):
+    write(env[0] / ".claude/settings.json", {"env": {"A": "b"}})
+    cli(env, "init", "--no-sign")
+    write(env[0] / ".claude/settings.json", {"env": {"A": "b"}, **extra})
+    assert cli(env, "check").exit_code == 0
+
+
+@pytest.mark.parametrize("line", ['service_tier = "fast"', 'plan_mode_reasoning_effort = "high"', 'personality = "friendly"'])
+def test_codex_menus(env, line):
+    write(env[0] / ".codex/config.toml", 'approval_policy = "on-request"\n')
+    cli(env, "init", "--no-sign")
+    write(env[0] / ".codex/config.toml", f'approval_policy = "on-request"\n{line}\n')
+    assert cli(env, "check").exit_code == 0
+
+
+def test_a_settings_entry_from_0_2_0_does_not_read_as_a_deleted_file(env):
+    write(env[0] / ".claude/settings.json", {"env": {"A": "b"}, "hooks": {}})
+    cli(env, "init", "--no-sign")
+    lock = env[0] / ".rigseal/machine.lock"
+    doc = json.loads(lock.read_text())
+    entry = doc["items"]["claude-code/user/settings/settings.json"]
+    entry["files"], entry["sha256"] = {"settings.json": "0" * 64}, "0" * 64
+    lock.write_text(json.dumps(doc))
+    r = cli(env, "check")
+    assert r.exit_code == 1 and "gone" not in r.output
+    out = " ".join(r.output.split())
+    assert "An older rigseal recorded this file as a whole" in out and "It sets: env, hooks" in out
