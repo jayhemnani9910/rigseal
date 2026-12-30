@@ -282,3 +282,16 @@ def test_a_hook_that_names_the_folder_it_runs_in(env, cwd):
     hooks = [{"type": "command", "bash": "./guard.sh", "cwd": cwd}, {"type": "command", "bash": "./top.sh"}, {"type": "command", "bash": "./other.sh"}]
     write(env[1] / ".github/hooks/g.json", {"version": 1, "hooks": {"preToolUse": hooks}})
     assert scripts(env) == {"copilot-cli/project/scripts/guard.sh", "copilot-cli/project/top.sh"}
+
+
+@pytest.mark.parametrize("cwd", ["/workspace", "gone", "$NOT_KNOWN/x", None, 5])
+def test_a_hook_whose_folder_is_not_on_this_machine(env, cwd):
+    write(env[1] / "scripts/guard.sh", "x")
+    write(env[1] / ".github/hooks/g.json", {"version": 1, "hooks": {"preToolUse": [{"type": "command", "bash": "./scripts/guard.sh", "cwd": cwd}]}})
+    assert scripts(env) == {"copilot-cli/project/scripts/guard.sh"}
+
+
+def test_devins_name_for_the_project_folder(env):
+    write(env[1] / "scripts/guard.sh", "x")
+    write(env[1] / ".devin/hooks.v1.json", {"Stop": [{"hooks": [{"type": "command", "command": '"$DEVIN_PROJECT_DIR"/scripts/guard.sh'}]}]})
+    assert scripts(env) == {"devin/project/scripts/guard.sh"}

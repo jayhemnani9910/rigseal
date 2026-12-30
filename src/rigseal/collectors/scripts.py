@@ -24,8 +24,8 @@ HELPERS = (
     "otelHeadersHelper", "notify",
 )  # fmt: skip
 PROJECT_VARS = re.compile(
-    r"\$\(git rev-parse --show-toplevel[^()]*\)|\$\{workspaceFolder\}|\$(PWD|(CLAUDE|GEMINI|CURSOR)_PROJECT_DIR)\b"
-    r"|\$\{(PWD|(CLAUDE|GEMINI|CURSOR)_PROJECT_DIR)(:-[^{}]*)?\}"
+    r"\$\(git rev-parse --show-toplevel[^()]*\)|\$\{workspaceFolder\}|\$(PWD|(CLAUDE|GEMINI|CURSOR|DEVIN)_PROJECT_DIR)\b"
+    r"|\$\{(PWD|(CLAUDE|GEMINI|CURSOR|DEVIN)_PROJECT_DIR)(:-[^{}]*)?\}"
 )
 HOME_VARS = re.compile(r"\$(\{)?HOME(?(1)\}|\b)|\$\{(env:HOME|userHome)\}")
 
@@ -82,12 +82,13 @@ def _start(entry: dict, base: Path, home: Path, project: Path | None) -> Path:
 
 
 def _hooks(value: object, base: Path, home: Path, project: Path | None) -> Iterator[tuple[str, Path]]:
-    """The commands under COMMAND_KEYS, each with the folder it starts in."""
+    """The commands under COMMAND_KEYS, each with the folder it starts in, and the usual one: the hook can name a folder
+    that is only on another machine."""
     if isinstance(value, dict):
-        base = _start(value, base, home, project)
+        starts = dict.fromkeys((_start(value, base, home, project), base))
         for k, v in value.items():
             if k in COMMAND_KEYS:
-                yield from ((s, base) for s in _strings(v, True))
+                yield from product(_strings(v, True), starts)
             else:
                 yield from _hooks(v, base, home, project)
     elif isinstance(value, list):
