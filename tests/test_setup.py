@@ -279,7 +279,7 @@ def test_hook_under_a_matcher_that_skips_mcp_is_not_on(env):
     assert "claude-code on" not in cli(env, "status").output
     assert cli(env, "setup", "--no-sign").exit_code == 0
     groups = settings(home)["hooks"]["PreToolUse"]
-    assert any(g["matcher"] == "mcp__.*|.*McpResource.*" and g["hooks"][0]["command"] == "rigseal hook claude-code" for g in groups)
+    assert any(g["matcher"] == "mcp__.*|.*McpResource.*|^Skill$" and g["hooks"][0]["command"] == "rigseal hook claude-code" for g in groups)
     assert "claude-code on" in cli(env, "status").output
 
 
@@ -536,3 +536,16 @@ def test_setup_widens_the_hook_of_0_2_0_to_resource_reads(env, agent):
     want = json.loads(now)
     next(g for g in want["hooks"]["PreToolUse"] if g["hooks"][0]["command"] == f"rigseal hook {agent}")["hooks"][0]["timeout"] = 60
     assert json.loads(path.read_text()) == want
+
+
+def test_setup_moves_its_old_hook_out_of_a_group_you_share_with_it(env):
+    home, _ = env
+    mine = {"type": "command", "command": "mine"}
+    write(home / ".claude/settings.json", json.dumps({"hooks": {"PreToolUse": [
+        {"matcher": "mcp__.*", "hooks": [mine, {"type": "command", "command": "rigseal hook claude-code", "timeout": 60}]},
+        {"matcher": "mcp__.*", "hooks": 5},
+    ]}}))  # fmt: skip
+    cli(env, "setup", "--no-sign")
+    groups = settings(home)["hooks"]["PreToolUse"]
+    assert groups[0] == {"matcher": "mcp__.*", "hooks": [mine]} and groups[1]["hooks"] == 5 and len(groups) == 3
+    assert groups[2]["matcher"] != "mcp__.*" and groups[2]["hooks"][0]["timeout"] == 60 and groups[2]["hooks"][0]["onFailure"] == "block"

@@ -574,6 +574,7 @@ def test_a_zero_width_space_that_keeps_markdown_apart_is_not_hidden_text():
     from rigseal.capabilities import hidden_chars
 
     assert hidden_chars("fix (#\u200b3805) by @\u200bdependabot\n\u200b```sh\nx\n\u200b```\n") == {}
+    assert "R15" in str(scan([mcp({"command": "npx", "args": ["@\u200bexample/tool"]})]))  # no Markdown there
     assert hidden_chars("ig\u200bnore #\u200b\u200b1 @\u200b \u200b``") == {"zero-width": 5}
 
 

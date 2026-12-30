@@ -20,10 +20,10 @@ from rigseal.collectors.gitignore import is_ignored
 from rigseal.model import Item
 
 SUFFIXES = SHELL_SUFFIXES | CODE_SUFFIXES
-COMMAND_KEYS = {"command", "commandWindows", "command_windows", "bash", "powershell", "windows", "linux", "osx", "exec", "args"}  # in hooks, over all agents
+COMMAND_KEYS = {"command", "commandWindows", "command_windows", "bash", "powershell", "windows", "linux", "osx", "exec", "args", "headersHelper"}  # in hooks and helpers, over all agents
 HELPERS = (
     "statusLine", "subagentStatusLine", "fileSuggestion", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh",
-    "otelHeadersHelper", "notify",
+    "otelHeadersHelper", "notify", "extraKnownMarketplaces",
 )  # fmt: skip
 PROJECT_VARS = re.compile(
     r"\$\(git rev-parse --show-toplevel[^()]*\)|\$\{workspaceFolder\}|\$(PWD|(CLAUDE|GEMINI|CURSOR|DEVIN)_PROJECT_DIR)\b"

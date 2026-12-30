@@ -8,6 +8,7 @@ ConfigChange keeps a drifted settings or skill file out of the running session.
 from __future__ import annotations
 
 import re
+from collections.abc import Container
 from pathlib import Path
 
 from rigseal.lock import Change
@@ -111,13 +112,18 @@ def claude_code(payload: dict, found: list[Change], paths: dict[str, str], note:
     if event == "PreToolUse":
         tool = str(payload.get("tool_name") or "")
         resource = "McpResource" in tool and not tool.startswith("mcp__")
-        if not tool.startswith("mcp__") and not resource:
+        args = payload.get("tool_input")
+        skill = str(args.get("skill") or "") if tool == "Skill" and isinstance(args, dict) else ""
+        if not tool.startswith("mcp__") and not resource and ":" not in skill:
             return None, 0
         if broken:
             return _claude_deny(_unchecked_text(broken)), 0
         drifted = drifted_servers(found, "claude-code")
         if resource:
             return _resource(payload, drifted, note)
+        if skill:  # a server's skill is `<server>:<skill>`, and both names can hold a `:`
+            c = next((drifted[n] for i, ch in enumerate(skill[:512]) if ch == ":" and (n := _norm(skill[:i])) in drifted), None)
+            return (_claude_deny(_deny_text(c, note)) if c else None), 0
         info = payload.get("mcp_server")
         name = info.get("name") if isinstance(info, dict) else None
         # The name Claude Code sends comes first. The tool name is checked as well: a miss here must not open the gate.
@@ -129,15 +135,17 @@ def claude_code(payload: dict, found: list[Change], paths: dict[str, str], note:
     return None, 0
 
 
-def _resource(payload: dict, drifted: dict[str, Change], note: str | None) -> Response:
-    """The agent's own tool that lists or reads what a server offers. Its input names the server, or none: then it asks all."""
+def _resource(payload: dict, drifted: dict[str, Change], note: str | None, known: Container[str] | None = None) -> Response:
+    """The agent's own tool that lists or reads what a server offers. Its input names the server, or none: then it asks all.
+    With `known`, a server that isn't in it waits as well while another one has drifted."""
     args = payload.get("tool_input")
     server = args.get("server") if isinstance(args, dict) else None
-    named = isinstance(server, str) and bool(server)
-    c = drifted.get(_norm(str(server))) if named else next(iter(drifted.values()), None)
+    named = isinstance(server, str) and bool(server.strip())
+    name = _norm(str(server))
+    c = drifted.get(name) if named and (known is None or name in known) else next(iter(drifted.values()), None)
     if c is None:
         return None, 0
-    return _claude_deny(_deny_text(c, note) + ("" if named else " This tool doesn't say which server it uses.")), 0
+    return _claude_deny(_deny_text(c, note) + ("" if named and c is drifted.get(name) else " This call can't be tied to a server rigseal knows.")), 0
 
 
 def _claude_deny(reason: str) -> dict:
@@ -186,14 +194,14 @@ def codex(payload: dict, found: list[Change], paths: dict[str, str], note: str |
         if broken:
             return _claude_deny(_unchecked_text(broken)), 0
         drifted = drifted_servers(found, "codex")
+        known = drifted_servers([Change(k, "known", "") for k in paths], "codex")
         if resource:
-            return _resource(payload, drifted, note)
+            return _resource(payload, drifted, note, known)
         if not drifted:
             return None, 0
         names = _codex_names(tool)
         if hit := next((n for n in names if n in drifted), None):
             return _claude_deny(_deny_text(drifted[hit], note)), 0
-        known = drifted_servers([Change(k, "known", "") for k in paths], "codex")
         if any(n in known for n in names):
             return None, 0
         return _claude_deny(f"rigseal: a Codex MCP server changed since the last approve, and this tool can't be tied to a server rigseal knows. {FIX}" + (f" Note: {note}" if note else "")), 0

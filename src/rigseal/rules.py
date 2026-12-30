@@ -290,7 +290,7 @@ def r3_self_approving_project(item: Item) -> list[Finding]:
 
 def r15_hidden_unicode(item: Item) -> list[Finding]:
     found: dict[str, dict[str, int]] = dict((item.details.get("capabilities") or {}).get("hidden_chars") or {})
-    if item.raw is not None and (in_cfg := hidden_chars(json.dumps(item.raw, ensure_ascii=False, default=str))):
+    if item.raw is not None and (in_cfg := hidden_chars(json.dumps(item.raw, ensure_ascii=False, default=str), markdown=False)):
         found["config"] = in_cfg
     return [
         Finding(
