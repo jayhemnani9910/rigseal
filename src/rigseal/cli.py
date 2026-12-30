@@ -438,12 +438,14 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
             reread_machine(ctx)
         except CollectError as e:
             raise _fail(str(e)) from e
-    todo = _approved(ctx, keys, who)
+    todo, unsigned = _approved(ctx, keys, who), []
     if sign_key is None and not allow_unsigned and ctx.repo and ctx.repo.signed_by:
-        # Rewriting outdated notes is not worth a teammate's signature: accept those entries here and leave the lock as it is.
-        current = ctx.current.repo
-        only_notes = {k for k, e in ctx.repo.items.items() if k in current and lk.same_item(e, current[k])}
-        todo = _approved(ctx, keys, who, keep=only_notes)
+        # The signed lock stays as it is: accept the entries here, and leave what is new in it to someone who signs.
+        old, current = ctx.repo.items, ctx.current.repo
+        would = next((lock.items for lock in todo if lock.path.name == lk.REPO_LOCK_NAME), old)
+        only_notes = {k for k, e in old.items() if k in current and lk.same_item(e, current[k])}
+        unsigned = sorted(k for k in {*old, *would} - only_notes if old.get(k) != would.get(k))
+        todo = _approved(ctx, keys, who, keep={*old, *current})
     signer = _own_signer(ctx, key, no_sign)
     if sign_key and (key or signer):  # you named a key: sign what isn't signed yet, too. A new signer list asks for a signed machine lock
         paths = {lock.path for lock in todo}
@@ -469,6 +471,12 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
         signers.write_text(signer)
         out.print(f"trusting your signing key in {safe(signers)}")
     _warn_if_unverifiable(ctx, [lock.path for lock in todo])
+    if unsigned and ctx.repo and ctx.project:
+        listed = (ctx.project / ".rigseal/allowed_signers").is_file()
+        raise _fail(
+            f"{lk.REPO_LOCK_NAME} is signed, and writing it without a key would drop the signature. It still needs: {', '.join(unsigned)}. "
+            "Ask someone who signs to approve and commit, or pass --key" + ("." if listed else ", or --allow-unsigned if you want it unsigned.")
+        )
 
 
 def _warn_if_unverifiable(ctx: Ctx, written: list[Path]) -> None:

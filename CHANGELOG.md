@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-**Upgrade everyone on a team and the Action's tag together:** 0.2.0 doesn't know the new entries in `rigseal.lock` and reports them as changed.
+**Upgrade everyone on a team and the Action's tag together:** 0.2.0 doesn't know the new entries in `rigseal.lock` and reports them as changed. If you sign the lock, whoever signs goes first: they run `rigseal approve` and commit.
+
+**Going back to 0.2.0:** run `rigseal setup --remove` with this version first, since 0.2.0 can't run or remove the Gemini CLI and Copilot hooks. Then run `setup` and `approve` with 0.2.0.
 
 - A `rigseal.lock` that comes with a clone or a pull no longer counts as approved by itself. The machine lock remembers which entries you accepted; new or changed ones are pending, and their MCP servers denied, until you run `rigseal approve`. A teammate's signature doesn't replace that. **After upgrading, run `rigseal approve` once in each repo that has a `rigseal.lock`.**
 - Gemini CLI: rigseal reads its settings, MCP servers, extensions, skills, commands, agents, policies and `GEMINI.md`, and `rigseal setup` adds a hook that denies calls to a changed server.
@@ -25,6 +27,7 @@
 - Git's own `allowedSignersFile` no longer makes rigseal ask for a signed machine lock; only `~/.rigseal/allowed_signers` does.
 - After an unsigned approve on a machine that signs, rigseal says why the lock doesn't count and how to stop signing.
 - Lock and signature errors say what to do next, in the deny message and the pull request comment too.
+- Without a signing key, `approve` keeps your approval on your machine, leaves a signed `rigseal.lock` alone and lists what someone who signs still has to approve. It refused everything.
 - `approve db` works when only one pending item has that name.
 - Hooks call rigseal by its full path when only your shell finds it. An app started from the macOS Dock doesn't look in `~/.local/bin`, so its hook failed and every MCP call was denied. Set up before? Run `rigseal setup --remove`, `rigseal setup`, then `rigseal approve`. `setup` also repairs a hook whose rigseal is gone, for example after you deleted a venv.
 - Cursor and Codex: every workspace folder is checked, not only the first.

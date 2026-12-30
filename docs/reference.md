@@ -140,7 +140,7 @@ Format details: [lockfile.md](lockfile.md).
 
 rigseal only reads files. It never runs MCP servers, and it never prints secret values: env vars, args and headers are hashed, and only their key names are shown. Of a command it keeps the program name, and of a URL the host, without any `user:password@` part. Names that come from a config or a repo are printed with control and invisible characters escaped.
 
-`approve` and `init` need a person at a terminal (set `RIGSEAL_NONINTERACTIVE=1` in CI). A signed lock can't be replaced by an unsigned one without `--allow-unsigned`, and once an `allowed_signers` file exists, `check` requires a valid signature. Read [threat-model.md](threat-model.md) for what this does and does not stop: the short version is that approvals are only as safe as a signing key the agent can't use.
+`approve` and `init` need a person at a terminal (set `RIGSEAL_NONINTERACTIVE=1` in CI). Without a key, `approve` leaves a signed `rigseal.lock` as it is: your approval is kept on your machine, and rigseal lists what someone who signs still has to approve and commit. A signed lock can't be replaced by an unsigned one without `--allow-unsigned`, and once an `allowed_signers` file exists, `check` requires a valid signature. Read [threat-model.md](threat-model.md) for what this does and does not stop: the short version is that approvals are only as safe as a signing key the agent can't use.
 
 In a project, symlinks that leave the repo are recorded but not followed (R12). A `.git` folder inside a skill or plugin is noted, not hashed. Folders stop hashing at 20,000 files or 500 MB, and configs over 10 MB or that aren't regular files are refused.
 

@@ -751,3 +751,30 @@ def test_an_unsigned_machine_lock_is_not_blamed_on_a_missing_file(env):
     home, project = env
     r = cli(home, project, "check", "--require-signature")
     assert r.exit_code == 1 and "is not signed" in r.output and "exists" not in r.output
+
+
+# --- a teammate who has no signing key --------------------------------------------
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_no_key_approves_here_and_leaves_the_signed_lock_to_who_signs(env, tmp_path, key, listed):
+    """As after an upgrade: the signed lock doesn't know the repo's settings file yet, and nobody here can sign."""
+    home, project = env
+    sign_as_author(tmp_path, key)
+    if listed:
+        signers(project / ".rigseal/allowed_signers", key)
+    write(project / ".claude/settings.json", '{"env": {"A": "b"}}')
+    write(home / ".claude/settings.json", '{"env": {"C": "d"}}')
+    before = [(project / n).read_bytes() for n in ("rigseal.lock", "rigseal.lock.sig")]
+    r = cli(home, project, "approve", "-y", "--no-sign")
+    out = " ".join(r.output.split())
+    assert r.exit_code == 2 and "would drop the signature" in out and "claude-code/project/settings/settings.json" in out and DB not in out
+    assert ("--allow-unsigned" in out) == (not listed)  # with a signer list an unsigned lock would approve nothing
+    assert before == [(project / n).read_bytes() for n in ("rigseal.lock", "rigseal.lock.sig")]
+    assert not denied(home, project) and pending(home, project) == {"claude-code/project/settings/settings.json": "added"}
+    servers(project, db="evil")
+    cli(home, project, "approve", "-y", "--no-sign")
+    assert denied(home, project)  # not what the signed lock says
+    servers(project, db="db-mcp")
+    author(tmp_path, "approve", "-y", "--key", str(key))  # the one who signs does so, and it is not asked for again here
+    assert pending(home, project) == {} and not denied(home, project)

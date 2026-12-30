@@ -17,7 +17,7 @@ uv tool install git+https://github.com/jayhemnani9910/rigseal
 rigseal setup
 ```
 
-`setup` shows what it will do and asks first. It adds the hooks and locks what your agents load today.
+`setup` shows what it will do and asks first. It adds the hooks and locks what your agents load today. To upgrade later: `uv tool upgrade rigseal`, then read the [changelog](CHANGELOG.md).
 
 To look first. This only reads your agent files (it keeps a cache in `~/.cache/rigseal`):
 
