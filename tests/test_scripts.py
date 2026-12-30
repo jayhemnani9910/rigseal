@@ -306,6 +306,8 @@ def test_devins_name_for_the_project_folder(env):
         """f="$(git rev-parse --show-toplevel)/hooks/x.js"; [ ! -f "$f" ] || node "$f\"""",
         """cd "$(git rev-parse --show-toplevel)" && node ./hooks/x.js""",
         "node $(pwd)/hooks/x.js",
+        """root=$(git rev-parse --show-toplevel); node "$root"/hooks/x.js""",
+        """node "$(pwd)"/hooks/x.js""",
         "node `git rev-parse --show-toplevel`/hooks/x.js",
         "node $env:CLAUDE_PROJECT_DIR/hooks/x.js",
         "node $GEMINI_CWD/hooks/x.js",
@@ -371,3 +373,38 @@ def test_a_giant_command_line_does_not_stall_the_check(env):
     start = time.monotonic()
     assert scripts(env) == {"claude-code/project/hooks/x.js"}
     assert time.monotonic() - start < 5
+
+
+def test_a_rebuild_is_quiet_however_the_config_names_it(env):
+    home, project = env
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    write(project / ".gitignore", "dist/\n")
+    write(project / "dist/index.js", "x")
+    servers(env, a={"command": "node", "args": [f"{project}/dist/index.js"]}, b={"command": "node", "args": ["dist/index.js"]})
+    assert scripts(env) == set()
+    write(project / ".claude/settings.local.json", {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "node dist/index.js"}]}]}})
+    assert scripts(env) == {"claude-code/local/dist/index.js"}  # your own config: all of it counts
+
+
+def test_a_neighbours_folder_is_not_this_project(env):
+    _, project = env
+    write(project / "srv/x.js", "x")
+    write(project.parent / (project.name + "2") / "x.js", "x")
+    servers(env, a={"command": "node", "args": [f"{project}2/x.js"]}, b={"command": "node", "args": [f".{project}/x.js", "srv/x.js"]})
+    write(project / str(project)[1:] / "x.js", "x")  # the project's own path once more, inside it
+    assert scripts(env) == {"claude-code/project/srv/x.js", f"claude-code/project/{str(project)[1:]}/x.js"}
+
+
+@pytest.mark.parametrize("start", ["~", "$HOME", "${HOME}"])
+def test_a_project_named_from_your_home_folder_is_yours(env, start):
+    home, _ = env
+    project = home / "app"
+    write(project / "srv/x.js", "x")
+    write(project / ".claude/settings.json", {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": f"node {start}/app/srv/x.js"}]}]}})
+    assert scripts((home, project)) == {"claude-code/local/srv/x.js"}
+
+
+def test_a_server_that_starts_in_this_machines_project_folder(env):
+    write(env[1] / "x.js", "x")
+    servers(env, a={"command": "node", "args": ["x.js"], "cwd": str(env[1])})
+    assert scripts(env) == {"claude-code/local/x.js"}

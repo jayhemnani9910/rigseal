@@ -6,12 +6,10 @@ change unseen. What the script imports or calls in turn is not followed."""
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import shlex
 from collections.abc import Iterator
-from dataclasses import replace
 from itertools import product
 from pathlib import Path
 
@@ -31,14 +29,16 @@ PROJECT_VARS = re.compile(
     r"|\$\{(PWD|(CLAUDE|GEMINI|CURSOR|DEVIN)_PROJECT_DIR)(:-[^{}]*)?\}"
 )
 # Any other variable, or command in $() or backticks, in front of a path.
-OTHER_VARS = re.compile(r"(\$env:\w+|\$\w+|\$\{(?!(CLAUDE_PROJECT_DIR|HOME)\})[^{}]*(\{[^{}]*\}[^{}]*)*\}|\$\([^()]*\)|`[^`]*`)(?=[/\\])")
+OTHER_VARS = re.compile(r"(\$env:\w+|\$\w+|\$\{(?!(CLAUDE_PROJECT_DIR|HOME)\})[^{}]*(\{[^{}]*\}[^{}]*)*\}|\$\([^()]*\)|`[^`]*`)[\"']?(?=[/\\])")
 HOME_VARS = re.compile(r"\$(\{)?HOME(?(1)\}|\b)|\$\{(env:HOME|userHome)\}")
+
+Start = tuple[Path, bool]  # a folder a command starts in, and whether its path is one only this machine has
 
 
 def script_items(items: list[Item], home: Path, project: Path | None) -> list[Item]:
     folders = {Path(i.path) for i in items if i.kind in ("skill", "plugin")}  # hashed whole already
     found: dict[tuple[str, str, str], Item] = {}
-    for item in (part for item in items for part in _portable(item, project)):
+    for item in items:
         root = home if item.scope == "user" else project
         if root is None or item.scope not in ("user", "project", "local") or item.kind not in ("mcp", "settings"):
             continue
@@ -47,39 +47,40 @@ def script_items(items: list[Item], home: Path, project: Path | None) -> list[It
         tops = [t for t in ((project, home) if item.scope == "local" else (root,)) if t]
         for words, base in _commands(item, root, home, here):
             # A command can name the folder it starts in: `cd x && ./y.sh`, `uv --directory x run y.py`.
-            bases = [base, *(d for w in words if (d := _folder(w, base, tops, home, here)))]
+            bases = [base, *((d, _pinned(w)) for w in words if (d := _folder(w, base[0], tops, home, here)))]
             # Which folder it really starts in is not known: a name found in two of them counts in both.
-            for word, start in product(words, bases):
+            for word, (start, pinned) in product(words, bases):
                 path, top = next(((p, t) for t in tops if (p := _script(word, start, t, home, here))), (None, root))
                 if path is None or not folders.isdisjoint(path.parents):
                     continue
                 if item.scope == "user" and path.name == "rigseal":  # the hook setup adds
                     continue
+                if item.scope == "project" and is_ignored(path, root):  # build output
+                    continue
+                # A path only this machine has names nothing in a clone, a worktree or CI: that one is yours.
+                pinned = _pinned(word) or (pinned and not Path(_expand(word, home, here)).is_absolute())
+                scope = "local" if item.scope == "project" and pinned else item.scope
                 name = ("~/" if top == home else "") + path.relative_to(top).as_posix()
-                key = (item.agent, item.scope, name)
-                if key not in found and not (item.scope == "local" and (item.agent, "project", name) in found and top == project):
+                key = (item.agent, scope, name)
+                if key not in found:
                     outside = item.scope == "project" and common.escapes(path, top)
                     make = common.link_item if outside else common.single_file
-                    found[key] = make(item.agent, path, item.scope, "script", name)
-    return [i for i in found.values() if i.scope != "project" or not (project and is_ignored(Path(i.path), project))]
+                    found[key] = make(item.agent, path, scope, "script", name)
+    return list(found.values())
 
 
-def _portable(item: Item, project: Path | None) -> list[Item]:
-    """A project's config can name a script by a path only this machine has. In a clone, a worktree and CI it names none
-    of the project's files, so what is found through that path is yours: looked for a second time, as `local`."""
-    here = json.dumps(str(project))[1:-1]
-    if item.scope != "project" or item.kind not in ("mcp", "settings") or here not in (text := json.dumps(item.raw, default=str)):
-        return [item]
-    return [replace(item, raw=json.loads(text.replace(here, "/not-on-this-machine"))), replace(item, scope="local")]
+def _pinned(word: str) -> bool:
+    """Written from the top of the disk or from your home folder."""
+    return Path(word).is_absolute() or word.startswith("~/") or HOME_VARS.match(word) is not None
 
 
-def _commands(item: Item, root: Path, home: Path, project: Path | None) -> Iterator[tuple[list[str], Path]]:
-    """(its words, the folder they are relative to) for every command in the item."""
+def _commands(item: Item, root: Path, home: Path, project: Path | None) -> Iterator[tuple[list[str], Start]]:
+    """Its words and the folder they are relative to, for every command in the item."""
     raw = item.raw if isinstance(item.raw, dict) else {}
     if item.kind == "mcp":
-        commands = [(list(_strings({k: raw.get(k) for k in ("command", "args")}, True)), _start(raw, root, home, project))]
+        commands = [(list(_strings({k: raw.get(k) for k in ("command", "args")}, True)), _start(raw, (root, False), home, project))]
     else:
-        base = Path(item.path).parent if item.scope == "user" else root
+        base = (Path(item.path).parent if item.scope == "user" else root), False
         # Devin's own hook file is the hooks object itself.
         commands = [([c], start) for c, start in _hooks(raw if item.name == "hooks.v1.json" else raw.get("hooks"), base, home, project)]
         commands += [(list(_strings(raw.get(k), not isinstance(raw.get(k), dict))), base) for k in HELPERS]
@@ -89,17 +90,18 @@ def _commands(item: Item, root: Path, home: Path, project: Path | None) -> Itera
         yield list(dict.fromkeys(w for part in command for w in (part, *_split(part)))), base
 
 
-def _start(entry: dict, base: Path, home: Path, project: Path | None) -> Path:
+def _start(entry: dict, base: Start, home: Path, project: Path | None) -> Start:
     """The folder a server or hook starts in."""
     cwd = entry.get("cwd", entry.get("working_directory"))
-    return base / _expand(cwd, home, project) if isinstance(cwd, str) else base
+    return (base[0] / _expand(cwd, home, project), _pinned(cwd)) if isinstance(cwd, str) else base
 
 
-def _hooks(value: object, base: Path, home: Path, project: Path | None) -> Iterator[tuple[str, Path]]:
+def _hooks(value: object, base: Start, home: Path, project: Path | None) -> Iterator[tuple[str, Start]]:
     """The commands under COMMAND_KEYS, each with the folder it starts in, and the usual one: the hook can name a folder
     that is only on another machine."""
     if isinstance(value, dict):
-        starts = dict.fromkeys((_start(value, base, home, project), base))
+        start = _start(value, base, home, project)
+        starts = [base] if start[0] == base[0] else [start, base]
         for k, v in value.items():
             if k in COMMAND_KEYS:
                 yield from product(_strings(v, True), starts)
