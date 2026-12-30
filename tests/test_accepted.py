@@ -1024,17 +1024,36 @@ def test_a_work_email_in_one_repo_does_not_undo_the_other(env, tmp_path, key):
 
 def test_a_key_that_cannot_sign_now_does_not_lead_to_giving_up_signing(env, tmp_path):
     home, project = env
-    locked = tmp_path / "id_locked"
+    other, locked = tmp_path / "other", tmp_path / "id_locked"
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(locked)], check=True)
-    assert cli(home, project, "approve", "-y", "--key", str(locked)).exit_code == 0
+    write(other / ".mcp.json", '{"mcpServers": {"o": {"command": "o"}}}')
+    subprocess.run(["git", "init", "-q", str(other)], check=True)
+    for repo in (project, other):
+        assert cli(home, repo, "approve", "-y", "--key", str(locked)).exit_code == 0
     locked.unlink()  # only its public half is left, and no agent has it
     servers(project, db="db-mcp2")
     r = cli(home, project, "approve", "-y", "--key", f"{locked}.pub")
     out = " ".join(r.output.split())
     assert r.exit_code == 2 and "ssh-add" in out and "run it again" in out and "pass --no-sign." not in out
-    assert f"delete {home / '.rigseal/allowed_signers'}" in out  # the way out for good
+    assert "run `rigseal approve --no-sign --allow-unsigned` and do what it says" in out  # the way out for good
+    r = cli(home, project, "approve", "-y", "--no-sign", "--allow-unsigned")
+    assert r.exit_code == 0 and f"delete {home / '.rigseal/allowed_signers'}" in " ".join(r.output.split())
     (home / ".rigseal/allowed_signers").unlink()
-    assert cli(home, project, "approve", "-y", "--no-sign", "--allow-unsigned").exit_code == 0 and cli(home, project, "check").exit_code == 0
+    for repo in (project, other):  # what was approved in the other project is still there
+        assert cli(home, repo, "check").exit_code == 0, cli(home, repo, "check").output
+
+
+def test_a_key_that_cannot_sign_in_the_first_setup(env, tmp_path, key):
+    """A signer list without a machine lock: there is nothing to approve yet, so the way out is to delete the list."""
+    home, project = env
+    signers(home / ".rigseal/allowed_signers", key)
+    (home / ".rigseal/machine.lock").unlink()
+    key.unlink()
+    r = cli(home, project, "setup", "--key", f"{key}.pub")
+    out = " ".join(r.output.split())
+    assert r.exit_code == 2 and "ssh-add" in out and f"delete {home / '.rigseal/allowed_signers'} and pass --no-sign." in out, out
+    (home / ".rigseal/allowed_signers").unlink()
+    assert cli(home, project, "setup", "--no-sign").exit_code == 0 and cli(home, project, "check").exit_code == 0
 
 
 def test_two_approves_at_their_passphrase_do_not_lose_one(env, monkeypatch, key):
@@ -1065,3 +1084,16 @@ def test_a_folder_that_was_deleted_under_you(env, tmp_path, monkeypatch, command
     gone.rmdir()
     r = run(app, [*command, "--home", str(env[0])])
     assert r.exit_code == 2 and "folder you are in" in r.output, (r.output, r.exception)
+
+
+def test_looking_up_the_email_never_stops_the_signing(tmp_path, key):
+    """An old PEM key with a passphrase and no .pub can't be read without a terminal, though ssh-agent can sign with it."""
+    from rigseal import signing
+
+    listed = tmp_path / "allowed_signers"
+    signers(listed, key)
+    assert signing.listed_as(listed, key, "other@example.com") == "me@example.com"
+    subprocess.run(["ssh-keygen", "-q", "-t", "rsa", "-m", "PEM", "-N", "secret", "-f", str(key.with_name("old"))], check=True)
+    signers(listed, key.with_name("old"))
+    key.with_name("old.pub").unlink()
+    assert signing.listed_as(listed, key.with_name("old"), "other@example.com") == "other@example.com"
