@@ -164,6 +164,15 @@ def _runs(h: object, command: str) -> bool:
     return len(words) == 3 and Path(words[0]).name == "rigseal" and words[1:] == command.split()[1:]
 
 
+def _gone(hook: dict) -> bool:
+    """The hook calls rigseal by a full path where it no longer is, so it fails and every MCP call is denied."""
+    try:
+        program = Path(shlex.split(hook["command"], posix=sys.platform != "win32")[0].strip('"'))
+    except ValueError:
+        return False
+    return program.is_absolute() and not program.exists()
+
+
 def _ours(entries: list, command: str, probes: tuple[str, ...] | None = None) -> dict | None:
     """The hook in an event's list that runs rigseal. Claude Code nests hooks under `hooks`, Cursor lists them flat.
     With `probes`, only a hook whose group's matcher covers them counts: one under `Bash` never sees an MCP call."""
@@ -196,7 +205,7 @@ def missing(target: Target) -> list[str]:
     out = []
     for event in target.wanted:
         mine = _ours(hooks.get(event, []), target.command, _probe(target, event))
-        if mine is None or any(mine.get(k) != v for k, v in _settings(target, event).items()):
+        if mine is None or _gone(mine) or any(mine.get(k) != v for k, v in _settings(target, event).items()):
             out.append(event)
     return out
 
@@ -248,6 +257,8 @@ def add(target: Target) -> None:
             hooks.setdefault(event, []).append(target.wanted[event])
         else:
             mine.update(_settings(target, event))
+            if _gone(mine):
+                mine["command"] = _full(target.command)
     _write(target.path, doc)
 
 

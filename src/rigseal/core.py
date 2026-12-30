@@ -16,6 +16,7 @@ from rigseal import lock as lk
 from rigseal.cache import Cache, cache_path
 from rigseal.capabilities import enrich
 from rigseal.collectors import AGENTS_OF, COLLECTORS
+from rigseal.collectors.gitignore import drop_ignored
 from rigseal.collectors.scripts import script_items
 from rigseal.model import CollectError, Item, one_scan
 from rigseal.signing import SignError
@@ -38,6 +39,8 @@ def inventory(home: Path, project: Path | None, errors: dict[str, str] | None = 
                     raise
                 errors.update(dict.fromkeys(AGENTS_OF[collect], str(e) or type(e).__name__))
     if files:
+        if project:
+            drop_ignored(items, project)
         items += script_items(items, home, project)
         cache = Cache(cache_path(home))
         enrich(items, cache)
@@ -118,7 +121,9 @@ def changes(ctx: Ctx, repo_only: bool) -> list[lk.Change]:
         if ctx.machine is None:
             raise NotSetUp(f"no machine lock at {lk.machine_lock_path(ctx.home)}. Run `rigseal setup` first, or pass --repo to check only this repo's lock.")
         result += lk.diff_entries(ctx.machine.items, ctx.current.machine, "machine")
-        result += lk.diff_entries(ctx.machine.projects.get(ctx.project_key, {}), ctx.current.local, "machine")
+        local = lk.diff_entries(ctx.machine.projects.get(ctx.project_key, {}), ctx.current.local, "machine")
+        known = ctx.machine.accepted.get(ctx.repo_key, {})  # accepted before, say on another branch or in another worktree
+        result += [c for c in local if c.status == "outdated" or c.key not in ctx.current.local or lk.unaccepted(known, {c.key: ctx.current.local[c.key]})]
         result = _with_unaccepted(ctx, result)
     return [c for c in result if c.key.split("/", 1)[0] not in ctx.unreadable]  # those items only look removed
 

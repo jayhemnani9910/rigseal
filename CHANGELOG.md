@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+**Upgrade everyone on a team and the Action's tag together:** 0.2.0 doesn't know the new entries in `rigseal.lock` and reports them as changed.
+
 - A `rigseal.lock` that comes with a clone or a pull no longer counts as approved by itself. The machine lock remembers which entries you accepted; new or changed ones are pending, and their MCP servers denied, until you run `rigseal approve`. A teammate's signature doesn't replace that. **After upgrading, run `rigseal approve` once in each repo that has a `rigseal.lock`.**
 - Gemini CLI: rigseal reads its settings, MCP servers, extensions, skills, commands, agents, policies and `GEMINI.md`, and `rigseal setup` adds a hook that denies calls to a changed server.
 - Copilot CLI and VS Code agent mode: `rigseal setup` adds a hook that denies calls to a changed server. Built from the documentation and VS Code's source, not yet tried in a live session. Now read as well: Copilot hook files, settings, agents and instructions, `.github/mcp.json`, plugin servers and VS Code profiles.
@@ -11,8 +13,11 @@
 - Teams that sign: approving a teammate's signed lock no longer makes it invalid on your machine. A signer missing from your `~/.rigseal/allowed_signers` means "approve it once", not "bad signature".
 - Settings files are compared key by key. Changing the theme or model, or an agent rewriting the same settings, is no longer a change; neither is Codex noting that you trusted a hook or a folder, or git activity inside a skill that is a checkout. **Settings files, npx/uvx servers and skills with a `.git` folder show up once after the upgrade: approve them, and commit `rigseal.lock`.**
 - `diff` and `approve` show what a server runs (program, package and version, host, env names), before and after, and which settings keys changed.
+- After a pull, `diff` shows what changed since you approved it on this machine.
+- Files git ignores inside a project's skill (`__pycache__`, `node_modules`) no longer count: CI and teammates don't have them.
+- The first `setup` lists the project's MCP servers before it asks.
 - `approve db` works when only one pending item has that name.
-- Hooks call rigseal by its full path when only your shell finds it. An app started from the macOS Dock doesn't look in `~/.local/bin`, so its hook failed and every MCP call was denied. Set up before? Run `rigseal setup --remove`, then `rigseal setup`.
+- Hooks call rigseal by its full path when only your shell finds it. An app started from the macOS Dock doesn't look in `~/.local/bin`, so its hook failed and every MCP call was denied. Set up before? Run `rigseal setup --remove`, `rigseal setup`, then `rigseal approve`. `setup` also repairs a hook whose rigseal is gone, for example after you deleted a venv.
 - Cursor and Codex: every workspace folder is checked, not only the first.
 - `check` lists what a badly signed lock would have approved, in the pull request comment and SARIF too. It showed only the signature error.
 - One agent's broken config no longer stops `diff`, `approve` and `scan` for the others. It is named, its lock entries are kept, and the exit code of `check`, `status` and `scan` is still 2.
