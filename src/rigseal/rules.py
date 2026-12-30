@@ -236,6 +236,6 @@ def scan(items: list[Item]) -> list[Finding]:
 
 def r1_mcp_drift(key: str, kind: str, status: str) -> Finding | None:
     """R1: any MCP config change that wasn't approved."""
-    if kind != "mcp":
+    if kind != "mcp" or status == "outdated":  # outdated: the server is the approved one
         return None
     return Finding("R1", "high", key, f"MCP server {status} since last approve")

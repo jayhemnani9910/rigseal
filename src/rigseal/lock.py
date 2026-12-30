@@ -194,7 +194,7 @@ def _valid_capability(name: str, value: object) -> bool:
 @dataclass
 class Change:
     key: str
-    status: str  # added | removed | changed
+    status: str  # added | removed | changed | outdated
     lock: str  # repo | machine
     files_added: list[str] = field(default_factory=list)
     files_removed: list[str] = field(default_factory=list)
@@ -207,6 +207,26 @@ class Change:
         return {k: v for k, v in self.__dict__.items() if k != "sha256" and (v or k in ("key", "status", "lock"))}
 
 
+# Details worked out from bytes the hash already covers. A newer rigseal may read more out of the same bytes, so these
+# are not drift. Everything else in details (a link target, enabled, version, missing) is a fact of its own.
+DERIVED = frozenset({"capabilities", "hook_events", "transport", "command", "arg_count", "host", "has_skill_md"})
+
+
+def _facts(entry: dict) -> dict:
+    return {k: v for k, v in (entry.get("details") or {}).items() if k not in DERIVED and not k.endswith("_keys")}
+
+
+def same_item(old: dict, new: dict) -> bool:
+    """Same bytes and same outside facts: approving one approved the other."""
+    return old["sha256"] == new["sha256"] and _facts(old) == _facts(new)
+
+
+def _same_record(old: dict, new: dict) -> bool:
+    """What the lock says about the item is what rigseal reads from it now. When only this fails, an older rigseal
+    wrote the entry, or someone made its details up so a reviewer sees something harmless."""
+    return (old.get("details") or {}) == new["details"] and old.get("files", {}) == new["files"]
+
+
 def diff_entries(locked: dict[str, dict], current: dict[str, dict], lock_name: str) -> list[Change]:
     changes = []
     for key in sorted(locked.keys() | current.keys()):
@@ -215,13 +235,13 @@ def diff_entries(locked: dict[str, dict], current: dict[str, dict], lock_name: s
             changes.append(Change(key, "removed", lock_name))
         elif old is None:
             changes.append(Change(key, "added", lock_name, files_added=sorted(new["files"]), sha256=new["sha256"]))
-        elif old["sha256"] != new["sha256"] or old.get("details") != new.get("details"):
+        elif not (same := same_item(old, new)) or not _same_record(old, new):
             of, nf = old.get("files", {}), new["files"]
             od, nd = old.get("details") or {}, new.get("details") or {}
             changes.append(
                 Change(
                     key,
-                    "changed",
+                    "outdated" if same else "changed",
                     lock_name,
                     files_added=sorted(nf.keys() - of.keys()),
                     files_removed=sorted(of.keys() - nf.keys()),
@@ -263,7 +283,7 @@ def apply(locked: dict[str, dict], current: dict[str, dict], keys: set[str] | No
         if keys is not None and key not in keys:
             continue
         if key in current:
-            if locked.get(key, {}).get("sha256") == current[key]["sha256"] and locked[key].get("details") == current[key]["details"]:
+            if key in locked and same_item(locked[key], current[key]) and _same_record(locked[key], current[key]):
                 continue  # unchanged: keep the original approval
             out[key] = {**current[key], "approvedBy": who, "approvedAt": when}
         else:

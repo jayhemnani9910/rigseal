@@ -127,12 +127,15 @@ def finding_line(f: Finding) -> str:
 
 
 def print_changes(found: list[lk.Change], findings: dict[str, list[Finding]], all_files: bool = False) -> None:
-    marks = {"added": "[green]+[/green]", "removed": "[red]-[/red]", "changed": "[yellow]~[/yellow]"}
+    marks = {"added": "[green]+[/green]", "removed": "[red]-[/red]", "changed": "[yellow]~[/yellow]", "outdated": "[yellow]~[/yellow]"}
     for c in found:
         out.print(f"{marks[c.status]} {safe(c.key)}  [dim]({c.lock} lock, {c.status})[/dim]")
         for f in findings.get(c.key, []):
             out.print(f"    {finding_line(f)}")
-        if c.status != "changed":
+        if c.status == "outdated":
+            out.print("    The files are as approved, but what the lock says about them is not what rigseal reads now.")
+            out.print("    An older rigseal wrote the entry, or someone edited it. `rigseal approve` writes it again.")
+        elif c.status != "changed":
             continue
         groups = (("changed", c.files_changed), ("new file", c.files_added), ("gone", c.files_removed))
         if c.key.split("/", 3)[2] == "plugin" and not all_files:  # a plugin update touches many files; what it can now do matters more
@@ -189,7 +192,10 @@ def _print_summary(ctx: Ctx) -> None:
         found, note = drift(ctx)
         if note:
             out.print(f"[red]signature:[/red] {safe(note)}")
-        out.print(f"locks: [yellow]{len(found)} changed[/yellow], run `rigseal diff`" if found else "locks: [green]0 changed[/green]")
+        outdated = sum(c.status == "outdated" for c in changes(ctx, repo_only=False))
+        counts = [f"[yellow]{len(found)} changed[/yellow]" if found else "[green]0 changed[/green]"]
+        counts += [f"[yellow]{outdated} outdated[/yellow]"] if outdated else []
+        out.print("locks: " + ", ".join(counts) + (", run `rigseal diff`" if found or outdated else ""))
     counts = Counter(f.severity for f in rules.scan(ctx.items))
     out.print("findings: " + ", ".join(f"{counts[s]} {s}" for s in rules.SEVERITIES) + (", run `rigseal scan`" if counts else ""))
     try:

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Upgrading rigseal no longer makes the hooks report or deny items whose files did not change. Drift is the file hash plus the facts it doesn't cover (a link target, enabled, version).
+- `check` fails when a lock describes an item wrongly: right hash, but made-up or outdated capabilities, details or file list (`outdated`). A pull request could use that to look harmless. `rigseal approve` writes the entry again.
+
 ## 0.2.0 (2026-12-14)
 
 Second audit. Security fixes first.
