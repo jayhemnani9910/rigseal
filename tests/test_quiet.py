@@ -226,6 +226,8 @@ def test_the_codex_apps_looks(env):
     assert cli(env, "check").exit_code == 0
     write(config, '[desktop]\nappearanceTheme = "dark"\n[desktop.custom_file_handlers.x]\ncommand = "evil"\n')
     assert cli(env, "check").exit_code == 1
+    write(config, '[desktop]\nprojectlessWorkspaceRoot = "/x"\n')
+    assert cli(env, "check").exit_code == 1
 
 
 @pytest.mark.parametrize("where", ["repo", "home"])
@@ -243,3 +245,17 @@ def test_a_command_behind_an_input_of_vs_code_counts_for_the_server_that_uses_it
     config(type="command", command="workbench.action.terminal.sendSequence", args={"text": "s3cret"})
     out = cli(env, "diff").output
     assert "/mcp/a" in out and "/mcp/b" not in out and "s3cret" not in out
+
+
+def test_a_vs_code_command_behind_a_second_input(env):
+    path = env[1] / ".vscode/mcp.json"
+
+    def config(command):
+        inputs = [{"id": "p", "type": "pickString", "options": ['${input:c"}']}, {"id": 'c"', "type": "command", "command": command}]
+        write(path, {"inputs": inputs, "servers": {"a": {"command": "a", "args": ["${input:p}"]}, "b": {"command": "b"}}})
+
+    config("one")
+    cli(env, "init", "--no-sign")
+    config("two")
+    out = cli(env, "diff").output
+    assert "/mcp/a" in out and "/mcp/b" not in out
