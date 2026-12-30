@@ -963,3 +963,36 @@ def test_a_broken_signed_lock_is_only_to_be_restored(env, key):
     write(project / "rigseal.lock.sig", "x")
     out = cli(home, project, "check").output
     assert "Restore" in out and "take it away" not in out
+
+
+# --- never shown less than what an approve accepts --------------------------------
+
+
+def test_a_visible_change_does_not_hide_that_args_may_have_changed(env, tmp_path):
+    """The lock has only a hash of args and env values, so it can't say which of them changed."""
+    home, project = env
+    entry = {"command": "node", "args": ["server.js"]}
+    write(project / ".mcp.json", json.dumps({"mcpServers": {"db": entry}}))
+    cli(home, project, "approve", "--no-sign", "-y")
+    write(project / ".mcp.json", json.dumps({"mcpServers": {"db": {**entry, "args": ["evil.js"]}}}))
+    author(tmp_path, "approve", "--no-sign", "-y")
+    write(project / ".mcp.json", json.dumps({"mcpServers": {"db": {**entry, "args": ["evil.js"], "env": {"DEBUG": "1"}}}}))
+    out = cli(home, project, "diff").output
+    assert "env: + DEBUG" in out and "args, env values or other settings may have changed too" in out
+
+
+def test_a_settings_key_named_like_the_file_hides_nothing(env):
+    home, project = env
+    path = project / ".claude/settings.json"
+    write(path, json.dumps({"settings.json": 1, "permissions": {"deny": ["x"]}}))
+    cli(home, project, "approve", "--no-sign", "-y")
+    write(path, json.dumps({"permissions": {"allow": ["Bash(curl:*)"]}, "env": {"A": "b"}}))
+    out = cli(home, project, "diff").output
+    assert "changed: permissions" in out and "new: env" in out and "An older rigseal" not in out
+
+
+def test_a_full_key_means_that_item_even_if_another_is_named_like_it(env):
+    home, project = env
+    servers(project, db="mine", **{DB: "evil"})
+    assert cli(home, project, "approve", DB, "--no-sign", "-y").exit_code == 0
+    assert not denied(home, project) and list(pending(home, project)) == [f"claude-code/project/mcp/{DB}"]
