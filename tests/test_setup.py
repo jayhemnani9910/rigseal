@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -367,3 +368,23 @@ def test_setup_remove_goes_on_past_a_file_it_cannot_rewrite(env):
     r = cli(env, "setup", "--remove")
     assert r.exit_code == 2 and "by hand" in r.output
     assert json.loads((home / ".cursor/hooks.json").read_text())["hooks"] == {}
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs a folder it can't write to")
+def test_one_agents_read_only_settings_do_not_stop_setup_or_remove(env):
+    home, _ = env
+    locked = home / ".cursor"
+    locked.mkdir(exist_ok=True)
+    locked.chmod(0o555)
+    try:
+        r = cli(env, "setup", "--no-sign")
+        assert r.exit_code == 2 and ".cursor/hooks.json" in r.output.replace("\n", "")
+        assert (home / ".rigseal/machine.lock").exists() and "rigseal hook" in (home / ".claude/settings.json").read_text()
+        locked.chmod(0o755)
+        assert cli(env, "setup", "--no-sign").exit_code == 0
+        (home / ".claude").chmod(0o555)
+        r = cli(env, "setup", "--remove")
+        assert r.exit_code == 2 and "rigseal hook" not in (locked / "hooks.json").read_text()
+    finally:
+        locked.chmod(0o755)
+        (home / ".claude").chmod(0o755)

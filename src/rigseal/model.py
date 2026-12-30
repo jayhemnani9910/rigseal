@@ -155,6 +155,8 @@ def _hash_tree(root: Path, ignore: frozenset[str]) -> Tree:
                     files.append(FileHash(rel, hash_bytes(b"symlink:" + os.readlink(p).encode(errors="surrogateescape"))))
                     continue
                 size = p.stat().st_size if p.is_file() else None
+                if name == ".DS_Store" and size and _starts_with(p, b"\0\0\0\1Bud1"):  # macOS adds one when you open the folder
+                    continue
             except OSError as e:
                 raise CollectError(f"cannot read {p}: {e}") from e
             if size is not None:
@@ -165,6 +167,11 @@ def _hash_tree(root: Path, ignore: frozenset[str]) -> Tree:
                 files.append(FileHash(rel, hash_file(p)))
     files.sort(key=lambda f: f.path)
     return Tree(tree_digest(files), files)
+
+
+def _starts_with(path: Path, magic: bytes) -> bool:
+    with open(path, "rb") as f:
+        return f.read(len(magic)) == magic
 
 
 def tree_digest(files: list[FileHash]) -> str:

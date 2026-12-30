@@ -3,6 +3,7 @@ date; every other setting and hook is kept as it is."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -289,7 +290,10 @@ def remove(target: Target) -> bool:
         else:
             del hooks[event]
     if changed and not hooks and target.agent == "copilot":  # rigseal's own file
-        target.path.unlink()
+        try:
+            target.path.unlink()
+        except OSError as e:
+            raise CollectError(f"cannot remove {target.path}: {e}") from e
     elif changed:
         _write(target.path, doc)
     return changed
@@ -304,5 +308,8 @@ def _write(path: Path, doc: dict) -> None:
         if path.exists():
             shutil.copymode(path, tmp)
         tmp.replace(path)
+    except OSError as e:
+        raise CollectError(f"cannot write {path}: {e}") from e
     finally:
-        tmp.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)

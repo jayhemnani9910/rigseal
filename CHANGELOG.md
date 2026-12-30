@@ -17,6 +17,9 @@
 - Files git ignores inside a project's skill (`__pycache__`, `node_modules`) no longer count: CI and teammates don't have them.
 - The first `setup` lists the project's MCP servers before it asks.
 - Codex: "always allow" on one tool no longer blocks its server. It is still reported, as a settings change.
+- An `approve` left open at its prompt no longer undoes one made in another terminal.
+- `setup` and `setup --remove` go on with the other agents when one agent's settings can't be written, and exit 2.
+- The `.DS_Store` files macOS adds don't count as a change.
 - `approve --key` without item names also signs locks that have no signature yet, and rigseal warns when a signature covers entries you haven't approved or a replaced lock drops some.
 - Git's own `allowedSignersFile` no longer makes rigseal ask for a signed machine lock; only `~/.rigseal/allowed_signers` does.
 - After an unsigned approve on a machine that signs, rigseal says why the lock doesn't count and how to stop signing.

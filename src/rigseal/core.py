@@ -111,6 +111,16 @@ def load_ctx(home: Path, project: Path | None, errors: dict[str, str] | None = N
     return Ctx(home, proj, items, lk.split(items, home, proj or home), repo, machine, errors or {})
 
 
+def reread_machine(ctx: Ctx) -> None:
+    """Take the machine lock as it is on disk now: an approve in another project may have written it since `ctx` was loaded.
+    The repo lock is what the person was shown, so a new one stops here."""
+    now = Ctx(ctx.home, ctx.project, ctx.items, ctx.current, lk.read_lock(ctx.repo.path, repo=True) if ctx.repo else None, lk.read_lock(lk.machine_lock_path(ctx.home)))
+    distrust(now)
+    if now.repo != ctx.repo:
+        raise CollectError(f"{lk.REPO_LOCK_NAME} changed while you were looking at it. Nothing was approved: run it again")
+    ctx.machine = now.machine or ctx.machine
+
+
 MAX_SIG_BYTES = 64 * 1024  # an SSH signature is a few hundred bytes
 
 

@@ -636,3 +636,50 @@ def test_replacing_a_refused_repo_lock_says_what_it_drops(two, key):
     signers(project / ".rigseal/allowed_signers", key)
     r = cli(home, project, "approve", "db", "-y", "--key", str(key))
     assert "claude-code/project/mcp/evil" in r.output and "No longer in it" in r.output
+
+
+# --- two approves at once ---------------------------------------------------------
+
+
+def meanwhile(monkeypatch, act):
+    """Somebody does `act` while the approve prompt is open."""
+    monkeypatch.delenv("RIGSEAL_NONINTERACTIVE")
+    monkeypatch.setattr(cli_module, "_interactive", lambda: True)
+
+    def confirm(*a, **k):
+        monkeypatch.setenv("RIGSEAL_NONINTERACTIVE", "1")
+        act()
+        return True
+
+    monkeypatch.setattr(cli_module.typer, "confirm", confirm)
+
+
+def test_an_approve_left_at_its_prompt_keeps_one_made_elsewhere(env, tmp_path, monkeypatch):
+    home, project = env
+    other = tmp_path / "q"
+    (other / ".git").mkdir(parents=True)
+    servers(other, web="web-mcp")
+
+    def act():
+        write(home / ".claude/settings.json", json.dumps({"env": {"A": "b"}, "mcpServers": {}}))
+        write(home / ".claude.json", json.dumps({"mcpServers": {"mine": {"command": "x"}}}))
+        assert cli(home, other, "approve", "-y", "--no-sign").exit_code == 0
+
+    meanwhile(monkeypatch, act)
+    assert cli(home, project, "approve", "--no-sign").exit_code == 0
+    assert not denied(home, project) and not denied(home, other, "web") and not denied(home, other, "mine")
+    assert cli(home, other, "check").exit_code == 0
+
+
+def test_a_repo_lock_that_changes_during_the_prompt_is_not_written_over(env, tmp_path, monkeypatch):
+    home, project = env
+    servers(project, db="db-mcp", mine="x")
+
+    def act():  # a pull
+        servers(project, db="db-mcp", theirs="y")
+        author(tmp_path, "approve", "-y", "--no-sign")
+
+    meanwhile(monkeypatch, act)
+    r = cli(home, project, "approve", "--no-sign")
+    assert r.exit_code == 2 and "changed while" in r.output
+    assert "claude-code/project/mcp/theirs" in json.loads((project / "rigseal.lock").read_text())["items"]

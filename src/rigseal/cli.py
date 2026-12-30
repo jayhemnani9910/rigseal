@@ -30,7 +30,7 @@ from rigseal.core import (
     load_ctx,
     lock_problems,
     planted_lock_dir,
-    resolve_paths,
+    reread_machine, resolve_paths,
     run_hook,
     signature_problems,
 )
@@ -433,6 +433,13 @@ def _say_side_effects(ctx: Ctx, lock: lk.Lock, keys: set[str] | None, sign: bool
 def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: bool, allow_unsigned: bool) -> None:
     sign_key = None if no_sign else signing.signing_key(key, ctx.project)
     who = signing.identity(ctx.project)
+    everything = keys is None
+    if ctx.machine:
+        keys = {c.key for c in changes(ctx, repo_only=False)} if keys is None else keys
+        try:
+            reread_machine(ctx)
+        except CollectError as e:
+            raise _fail(str(e)) from e
     todo = _approved(ctx, keys, who)
     if sign_key is None and not allow_unsigned and ctx.repo and ctx.repo.signed_by:
         # Rewriting outdated notes is not worth a teammate's signature: accept those entries here and leave the lock as it is.
@@ -442,7 +449,7 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
     signer = _own_signer(ctx, key, no_sign)
     if sign_key and (key or signer):  # you named a key: sign what isn't signed yet, too. A new signer list asks for a signed machine lock
         paths = {lock.path for lock in todo}
-        todo += [lock for lock in _to_sign(ctx, everything=bool(key) and keys is None) if lock.path not in paths]
+        todo += [lock for lock in _to_sign(ctx, everything=bool(key) and everything) if lock.path not in paths]
     signed = [lock for lock in todo if lock.signed_by]
     if sign_key is None and signed and not allow_unsigned:
         raise _fail(
@@ -451,7 +458,7 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
         )
     try:
         for lock in todo:
-            _say_side_effects(ctx, lock, keys, sign=sign_key is not None)
+            _say_side_effects(ctx, lock, None if everything else keys, sign=sign_key is not None)
             out.print(_save(lock, sign_key, who))
     except (SignError, CollectError) as e:
         raise _fail(str(e)) from e
@@ -564,13 +571,22 @@ def setup(
 
     distrust(ctx)
     pending = {c.key for c in changes(ctx, repo_only=False)} if ctx.machine else set()
-    for target, _ in todo:
-        hook_config.add(target)
+    failed = False
+    for target, _ in list(todo):
+        try:
+            hook_config.add(target)
+        except CollectError as e:  # keep going: hooks without a machine lock would deny every MCP call
+            err.print(f"[red]error:[/red] no hooks for {target.agent}: {safe(e)}")
+            todo = [(t, events) for t, events in todo if t is not target]
+            failed = True
+            continue
         out.print(f"[green]hooks on[/green] for {target.agent}")
         if target.agent == "codex":
             out.print("Codex skips a new hook until you trust it: start Codex and run /hooks.")
     if not fresh:
         _approve_own_hooks(ctx.home, project, {t.path for t, _ in todo}, pending, key, no_sign)
+        if failed:
+            raise typer.Exit(2)
         return
 
     ctx = load(home, project)  # the settings just changed, and the lock must include the new hooks
@@ -580,6 +596,8 @@ def setup(
         keys = set(ctx.current.machine) | set(ctx.current.local)
         keys |= set(ctx.current.repo) - {c.key for c in changes(ctx, repo_only=True)}
     _run_approve(ctx, keys, key, no_sign, allow_unsigned=True)
+    if failed:
+        raise typer.Exit(2)
 
 
 def _approve_own_hooks(home: Path, project: Path | None, files: set[Path], pending: set[str], key: Path | None, no_sign: bool) -> None:
