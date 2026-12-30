@@ -37,7 +37,7 @@ from rigseal.core import (
 )
 from rigseal.core import changes as _changes
 from rigseal.hooks import STATUS
-from rigseal.model import CollectError, Finding
+from rigseal.model import CollectError, Finding, Item
 from rigseal.signing import SignError
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
