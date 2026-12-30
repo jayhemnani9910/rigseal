@@ -97,6 +97,8 @@ def test_cursor_mcp_gate(env):
     assert hook(env, "cursor", {"hook_event_name": "beforeMCPExecution"})[1]["permission"] == "deny"
     code, out = hook(env, "cursor", {"hook_event_name": "sessionStart"})
     assert "unapproved" in out["additional_context"]
+    change = Change("cursor/project/mcp/web", "changed", "")
+    assert "bad signature" in hooks.cursor({"hook_event_name": "sessionStart"}, [change], "bad signature")[0]["additional_context"]
 
 
 def test_no_machine_lock_denies_mcp_calls(tmp_path):

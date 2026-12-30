@@ -51,4 +51,6 @@ def test_each_lock_has_a_comment_of_its_own(tmp_path, folder, marker):
     run(tmp_path, script("post()"), CODE="1", PR="7", GITHUB_REPOSITORY="o/r", DIR=folder)
     body = (tmp_path / "rigseal-comment.md").read_text()
     assert body.startswith(marker + "\n") and ("packages/api" in body.split("\n")[1]) == ("packages" in folder)
+    assert ("`rigseal approve -p packages/api`" in body and "`packages/api/rigseal.lock`" in body) == ("packages" in folder)
+    assert ("`rigseal approve`" in body) == ("packages" not in folder)
     assert f"startswith({json.dumps(marker)})" in (tmp_path / "gh.txt").read_text()

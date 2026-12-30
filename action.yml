@@ -85,9 +85,9 @@ runs:
         body="$RUNNER_TEMP/rigseal-comment.md"
         # A repo can have several locks, checked one by one: each has a comment of its own.
         dir=${DIR#./}; dir=${dir%/}; dir=${dir//[^A-Za-z0-9._\/-]/_}
-        marker="<!-- rigseal -->" where=""
+        marker="<!-- rigseal -->" where="" at="" in=""
         if [ -n "$dir" ] && [ "$dir" != "." ]; then
-          marker="<!-- rigseal: $dir -->" where=" (\`$dir\`)"
+          marker="<!-- rigseal: $dir -->" where=" (\`$dir\`)" at=" -p $dir" in="$dir/"
         fi
         {
           echo "$marker"
@@ -105,7 +105,7 @@ runs:
             echo '```'
             echo
             if [ "$CODE" = "1" ]; then
-              echo "If this is intended, merge the base branch, run \`rigseal approve\` locally and commit \`rigseal.lock\`, and \`rigseal.lock.sig\` if you sign. A new signer has to be in \`.rigseal/allowed_signers\` on the base branch first."
+              echo "If this is intended, merge the base branch, run \`rigseal approve$at\` locally and commit \`${in}rigseal.lock\`, and \`${in}rigseal.lock.sig\` if you sign. A new signer has to be in \`${in}.rigseal/allowed_signers\` on the base branch first."
             fi
           fi
         } > "$body"

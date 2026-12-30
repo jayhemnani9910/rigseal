@@ -17,7 +17,7 @@
 - Teams that sign: approving a teammate's signed lock no longer makes it invalid on your machine. A signer missing from your `~/.rigseal/allowed_signers` means "approve it once", not "bad signature".
 - Settings files are compared key by key. Changing the theme, model, effort or speed, or an agent rewriting the same settings, is no longer a change; neither is Codex noting that you trusted a hook or a folder, or git activity inside a skill that is a checkout. **Settings files, npx/uvx servers and skills with a `.git` folder show up once after the upgrade: approve them, and commit `rigseal.lock`.**
 - `diff` and `approve` show what a server runs (program, package and version, host, env names), before and after, and which settings keys changed.
-- After a pull, `diff` shows what changed since you approved it on this machine.
+- After a pull, `diff` shows what changed since you approved it on this machine, also when you edited the same item yourself.
 - Files git ignores inside a project's skill (`__pycache__`, `node_modules`) no longer count: CI and teammates don't have them.
 - The first `setup` lists the project's MCP servers before it asks.
 - Codex: "always allow" on one tool no longer blocks its server. It is still reported, as a settings change.
