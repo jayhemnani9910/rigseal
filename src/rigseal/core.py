@@ -16,7 +16,7 @@ from rigseal import lock as lk
 from rigseal.cache import Cache, cache_path
 from rigseal.capabilities import enrich
 from rigseal.collectors import AGENTS_OF, COLLECTORS
-from rigseal.collectors.gitignore import drop_ignored, left_out
+from rigseal.collectors.gitignore import is_sparse, tracked
 from rigseal.collectors.scripts import script_items
 from rigseal.model import CollectError, Item, one_scan
 from rigseal.signing import SignError
@@ -38,10 +38,9 @@ def inventory(home: Path, project: Path | None, errors: dict[str, str] | None = 
                 if errors is None:
                     raise
                 errors.update(dict.fromkeys(AGENTS_OF[collect], str(e) or type(e).__name__))
-        if files and project:
-            drop_ignored(items, project)
+        if files:
+            items += script_items(items, home, project)
     if files:
-        items += script_items(items, home, project)
         cache = Cache(cache_path(home))
         enrich(items, cache)
         cache.save()
@@ -93,7 +92,7 @@ class Ctx:
     repo: lk.Lock | None
     machine: lk.Lock | None
     unreadable: dict[str, str] = field(default_factory=dict)  # agent -> why its config could not be read
-    left_out: set[str] = field(default_factory=set)  # repo lock entries a sparse checkout keeps off this disk: neither gone nor here
+    left_out: set[str] = field(default_factory=set)  # repo lock entries missing in a sparse checkout: gone or only not on this disk, so they stay as they are
 
     @property
     def project_key(self) -> str:
@@ -111,9 +110,9 @@ def load_ctx(home: Path, project: Path | None, errors: dict[str, str] | None = N
     machine = lk.read_lock(lk.machine_lock_path(home))
     ctx = Ctx(home, proj, items, lk.split(items, home, proj or home), repo, machine, errors or {})
     if proj and repo:
-        missing = {k: str(e.get("path", "")) for k, e in repo.items.items() if k not in ctx.current.repo}
-        out = left_out(proj, list(missing.values()))
-        ctx.left_out = {k for k, path in missing.items() if path in out}
+        missing = repo.items.keys() - ctx.current.repo.keys()
+        if missing and is_sparse(proj):
+            ctx.left_out = missing
     return ctx
 
 
@@ -237,6 +236,9 @@ def signature_problems(ctx: Ctx, repo_only: bool, require: bool, allowed: Path |
     problems = []
     if ctx.repo and ctx.project:
         problems += lock_problems(ctx, ctx.repo, require, allowed)
+        signers = ".rigseal/allowed_signers"
+        if not (ctx.project / signers).exists() and tracked(ctx.project, signers):
+            problems.append(f"{signers} is in the repo but not on this disk, so who signed can't be checked. In a sparse checkout: `git sparse-checkout add .rigseal`")
     if ctx.machine and not repo_only:
         problems += lock_problems(ctx, ctx.machine, require)
     return problems

@@ -7,7 +7,7 @@ from functools import partial
 from pathlib import Path
 
 from rigseal.collectors import common
-from rigseal.collectors.gitignore import ignored_in, tracked
+from rigseal.collectors.gitignore import tracked
 from rigseal.model import Item, hashing, tree_digest
 from rigseal.readers import read_json
 
@@ -38,7 +38,7 @@ COSMETIC_KEYS = ("$schema", "theme", "model", "effortLevel", "alwaysThinkingEnab
                  "modelSettings", "fastMode", "tui", "voice", "voiceEnabled")  # fmt: skip
 
 # Bookkeeping at the top of an installed plugin, one file per running session. Not part of the plugin.
-IN_USE = frozenset({"/.in_use"})
+IN_USE = (".in_use",)
 
 optional_file = partial(common.optional_file, AGENT)
 files_matching = partial(common.files_matching, AGENT)
@@ -138,7 +138,7 @@ def _project_keys(project: Path) -> list[Path]:
 ENTRY_INFO = ("name", "source", "description", "version", "author", "category", "tags", "keywords", "homepage", "repository", "license", "strict", "relativeSource", "sourceIsExternal", "displayName")
 
 # In a plugin's own repo, but no part of the plugin: what rigseal writes after hashing it, and Claude Code's worktrees.
-OWN_FILES = frozenset({"/rigseal.lock", "/rigseal.lock.sig", "/.claude/worktrees"})
+OWN_FILES = ("rigseal.lock", "rigseal.lock.sig", ".claude/worktrees")
 
 
 def _plugins(root: Path) -> list[Item]:
@@ -159,12 +159,8 @@ def _plugins(root: Path) -> list[Item]:
                 details["git_commit"] = inst["gitCommitSha"]
             # No path, or a relative one, would hash whatever folder rigseal was started in.
             if isinstance(where, str) and Path(where).is_absolute() and Path(where).is_dir():
-                tree = partial(common.tree_item, AGENT, Path(where), "plugin", "plugin", name, details)
-                if live and hashing():  # a folder somebody works in. If git ignores all of it, that is the built plugin.
-                    item = tree(OWN_FILES | ignored_in(Path(where)))
-                    items.append(item if item.files else tree(OWN_FILES))
-                else:
-                    items.append(tree(IN_USE))
+                # A live one is a folder somebody works in.
+                items.append(common.tree_item(AGENT, Path(where), "plugin", "plugin", name, details, OWN_FILES if live else IN_USE, shared=bool(live)))
                 declared = {k: v for k, v in entry[1].items() if k not in ENTRY_INFO} if isinstance(entry[1], dict) else {}
                 if declared:  # servers, hooks and more can sit in the marketplace's entry, outside the plugin's folder
                     item = common.settings_item(AGENT, entry[0], declared, "plugin", RISKY_SETTINGS_KEYS)
@@ -210,7 +206,7 @@ def _package_skills(project: Path) -> list[Item]:
         return []
     # git lists a link, not what is behind it: the folder itself or one above it can be the link.
     found = tracked(project, ":(glob)*/**/.claude/skills/**", ":(glob)*/**/.claude/skills", ":(glob)*/**/.claude")
-    packages = {p[: p.index("/.claude")] for p in found if not p.startswith(".claude/")}
+    packages = {(p + "/").split("/.claude/", 1)[0] for p in found if not p.startswith(".claude/")}
     items = []
     for package in sorted(packages):
         for item in skill_dirs(project / package / ".claude" / "skills", "project", within=project):

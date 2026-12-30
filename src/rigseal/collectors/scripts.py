@@ -14,7 +14,7 @@ from pathlib import Path
 
 from rigseal.capabilities import CODE_SUFFIXES, SHELL_SUFFIXES
 from rigseal.collectors import common
-from rigseal.collectors.gitignore import ignored
+from rigseal.collectors.gitignore import is_ignored
 from rigseal.model import Item
 
 SUFFIXES = SHELL_SUFFIXES | CODE_SUFFIXES
@@ -56,8 +56,7 @@ def script_items(items: list[Item], home: Path, project: Path | None) -> list[It
                     outside = item.scope == "project" and common.escapes(path, top)
                     make = common.link_item if outside else common.single_file
                     found[key] = make(item.agent, path, item.scope, "script", name)
-    left_out = ignored(project, [(project, [i.path]) for i in found.values() if i.scope == "project"]) if project else set()
-    return [i for i in found.values() if i.path not in left_out]
+    return [i for i in found.values() if i.scope != "project" or not is_ignored(Path(i.path))]
 
 
 def _commands(item: Item, root: Path, home: Path, project: Path | None) -> Iterator[tuple[list[str], Path]]:

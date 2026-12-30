@@ -405,11 +405,59 @@ def test_a_short_lock_entry_in_a_sparse_checkout(sparse, details):
     assert cli(sparse, "check", "--repo").exit_code == 0
 
 
-@pytest.mark.parametrize("path", ["/far/away.md", "../far.md"])
-def test_an_odd_path_does_not_spoil_the_others(sparse, path):
-    edit_lock(sparse[1], lambda doc: doc["items"].update({"codex/project/instructions/x": {**doc["items"][API], "agent": "codex", "kind": "instructions", "name": "x", "path": path}}))
-    out = cli(sparse, "check", "--repo").output
-    assert "codex/project/instructions/x" in out and "packages/api" not in out
+def test_check_says_what_a_sparse_checkout_hides(sparse):
+    """It can't tell a deleted entry from one that is only not on this disk."""
+    for command in ("check", "diff"):
+        r = CliRunner().invoke(app, [command, "--home", str(sparse[0]), "-p", str(sparse[1])])
+        assert "sparse checkout" in " ".join(r.output.split()), command
+
+
+@pytest.mark.parametrize("linked", ["packages/api/.claude/skills", ".claude/skills/shared"])
+def test_linked_skills_in_a_sparse_checkout(env, linked):
+    _, repo = env
+    write(repo / "packages/web/x", "x")
+    write(repo / "tools/a/SKILL.md", "x")
+    (repo / linked).parent.mkdir(parents=True)
+    (repo / linked).symlink_to(repo / ("tools" if linked.endswith("skills") else "tools/a"))
+    cli(env, "init", "--no-sign")
+    lock = (repo / "rigseal.lock").read_text()
+    assert '"skill"' in lock
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "x")
+    git(repo, "sparse-checkout", "set", "--cone", "packages/web", ".claude")
+    assert cli(env, "check").exit_code == 0
+    cli(env, "approve", "-y", "--no-sign")
+    assert (repo / "rigseal.lock").read_text() == lock
+
+
+def test_what_an_untrusted_lock_loses_in_a_sparse_checkout_is_named(sparse):
+    edit_lock(sparse[1], lambda doc: doc.update(signedBy="someone@example.com"))
+    out = " ".join(cli(sparse, "approve", "-y", "--no-sign", "--allow-unsigned").output.split())
+    assert "was not trusted" in out and API in out.replace(" ", "")
+
+
+def test_a_signer_list_that_is_not_on_this_disk(sparse):
+    _, repo = sparse
+    git(repo, "sparse-checkout", "disable")
+    write(repo / ".rigseal/allowed_signers", "me@example.com ssh-ed25519 AAAA\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "x")
+    git(repo, "sparse-checkout", "set", "--cone", "packages/web")
+    r = cli(sparse, "check", "--repo")
+    assert r.exit_code == 1 and "sparse-checkout add .rigseal" in " ".join(r.output.split())
+
+
+def test_a_package_folder_with_a_similar_name(env):
+    write(env[1] / "x/.claude-base/.claude/skills/tpl/SKILL.md", "x")
+    assert ("project", "x/.claude-base/tpl") in names(claude_code.collect(*env), "skill")
+
+
+def test_a_skill_of_your_own_that_ignores_itself(env):
+    """`*` and `!.gitignore` in its own .gitignore: git has that one file, the agent loads the rest."""
+    mine = env[1] / ".claude/skills/mine"
+    write(mine / ".gitignore", "*\n!.gitignore\n")
+    write(mine / "SKILL.md", "x")
+    assert "mine" in seen(env, lambda: write(mine / "SKILL.md", "y"))
 
 
 def test_a_project_config_that_names_a_file_in_your_home(env):
@@ -423,12 +471,3 @@ def test_a_folder_and_a_link_to_it_keep_the_folders_name(env):
     write(env[1] / ".claude/rules/a/rule.md", "x")
     (env[1] / ".claude/rules/z").symlink_to("a")
     assert names(claude_code.collect(*env), "rule") == {("project", "a/rule")}
-
-
-def test_ignored_files_behind_a_link_with_windows_separators(monkeypatch, env):
-    import ntpath
-
-    from rigseal.collectors import common
-
-    monkeypatch.setattr(common, "ignored_in", lambda folder: frozenset({"/sub/draft.md"}))
-    assert common.below("C:\\repo\\docs", Path("x"), ntpath) == {"C:\\repo\\docs\\sub\\draft.md"}
