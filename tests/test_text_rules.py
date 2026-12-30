@@ -103,7 +103,7 @@ def test_source_is_ascii():
 
 
 N = 200_000
-# Each of these took minutes: a pattern read the rest of the line again at every repeat.
+# Most of these took minutes: a pattern read the rest of the line again at every repeat.
 HOSTILE = {
     "R13 latin run": "\u044f " + "a" * N,
     "R13 cyrillic run": "\u044f" * N,

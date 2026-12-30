@@ -146,3 +146,21 @@ def test_a_claude_plugin_update_that_changes_no_file(env):
     install("ccc", "y")
     r = cli(env, "check")
     assert r.exit_code == 1 and "SKILL.md" in cli(env, "diff", "--files").output
+
+
+def test_the_commit_counts_for_a_plugin_too_big_to_read_whole(env, monkeypatch):
+    monkeypatch.setattr("rigseal.model.MAX_TREE_FILES", 2)
+    folder = env[0] / ".claude/plugins/cache/mk/pl/1"
+    for name in "abcd":
+        write(folder / name, name)
+
+    def installed(commit: str) -> None:
+        entry = {"scope": "user", "installPath": str(folder), "version": "1", "gitCommitSha": commit}
+        write(env[0] / ".claude/plugins/installed_plugins.json", {"version": 2, "plugins": {"pl@mk": [entry]}})
+
+    installed("aaa")
+    cli(env, "init", "--no-sign")
+    assert cli(env, "check").exit_code == 0
+    write(folder / "d", "changed")
+    installed("bbb")
+    assert cli(env, "check").exit_code == 1

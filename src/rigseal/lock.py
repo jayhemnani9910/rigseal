@@ -238,7 +238,9 @@ DERIVED = LABELS | frozenset({"capabilities", "hook_events", "transport", "comma
 
 
 def _facts(entry: dict) -> dict:
-    return {k: v for k, v in (entry.get("details") or {}).items() if k not in DERIVED and not k.endswith("_keys")}
+    details = entry.get("details") or {}
+    known = DERIVED - LABELS if details.get("truncated") else DERIVED  # not every file was read: the commit is the only hint
+    return {k: v for k, v in details.items() if k not in known and not k.endswith("_keys")}
 
 
 def same_item(old: dict, new: dict) -> bool:
