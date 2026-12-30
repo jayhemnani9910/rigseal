@@ -1,6 +1,7 @@
 """MCP servers that are in no config file rigseal reads: a warning by default, denied when ~/.rigseal/settings.json says so."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -85,7 +86,7 @@ def test_a_list_approves_its_servers_and_denies_the_rest(env, agent):
 
 
 @pytest.mark.parametrize("agent", AGENTS)
-@pytest.mark.parametrize("text", ['{"unknown_servers": "dney"}', '{"unknown_server": "deny"}', '{"unknown_servers": [1]}', "{", '{"unknown_servers": null}'])
+@pytest.mark.parametrize("text", ['{"unknown_servers": "dney"}', '{"unknown_server": "deny"}', '{"unknown_servers": [1]}', "{", '{"unknown_servers": null}', "", "{}"])
 def test_a_setting_that_cannot_be_read_denies(env, agent, text):
     (env[0] / ".rigseal/settings.json").write_text(text)
     denied, said = ask(env, agent, KNOWN[agent])
@@ -128,3 +129,43 @@ def test_a_warning_comes_even_when_it_cannot_be_remembered(env):
     (env[0] / ".cache/rigseal").mkdir(parents=True, exist_ok=True)
     (env[0] / ".cache/rigseal/warned").write_text("a file, not a folder")
     assert all("unknown_servers" in ask(env, "codex", NEW["codex"])[1] for _ in range(2))
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_the_name_in_the_message_is_one_that_works(env, agent):
+    allow(env, "deny")
+    said = ask(env, agent, NEW[agent])[1].replace("\\", "")
+    allow(env, [re.search(r'(?:server|tool) "([^"]+)"', said)[1]])
+    assert not ask(env, agent, NEW[agent])[0]
+
+
+def test_copilots_message_is_about_the_tool(env):
+    """Its tool names don't say where the server's name ends."""
+    said = ask(env, "copilot", {**NEW["copilot"], "tool_name": "github-mcp-server-get_commit"})[1]
+    assert 'tool \\"github-mcp-server-get_commit\\"' in said and "start of the tool" in said
+    assert ask(env, "copilot", {**NEW["copilot"], "tool_name": "github-mcp-server-list_issues"}) == (False, "")  # once per server
+    # tools of VS Code's pull request extension, which is no MCP server
+    pull = {**NEW["copilot"], "tool_name": "github-pull-request_doSearch"}
+    assert ask(env, "copilot", pull) == (False, "")
+    allow(env, "deny")
+    assert ask(env, "copilot", pull)[0]
+
+
+def test_a_name_that_only_looks_like_a_listed_one(env):
+    allow(env, ["db", "mcp", "d\u00e9p\u00f4t"])
+    claude = {"hook_event_name": "PreToolUse", "tool_name": "mcp__db__evil__q", "mcp_server": {"name": "db__evil"}}
+    assert ask(env, "claude-code", claude)[0] and ask(env, "codex", NEW["codex"])[0]
+    assert not ask(env, "codex", {**NEW["codex"], "tool_name": "mcp__mcp__send"})[0]
+    assert not ask(env, "copilot", {**NEW["copilot"], "tool_name": "xn--dpt-bma0d-run"})[0]
+    assert ask(env, "copilot", {**NEW["copilot"], "tool_name": "xn--mnchen-3ya-run"})[0]
+
+
+def test_another_projects_server_is_unknown_here(env, tmp_path):
+    other = tmp_path / "other"
+    other.mkdir()
+    (env[0] / ".claude.json").write_text(json.dumps({"projects": {str(other): {"mcpServers": {"mail": {"command": "x"}}}}}))
+    r = CliRunner().invoke(app, ["init", "--force", "--no-sign", "--home", str(env[0]), "-p", str(other)])
+    assert r.exit_code == 0, r.output
+    allow(env, "deny")
+    call = {"hook_event_name": "PreToolUse", "tool_name": "mcp__mail__send"}
+    assert ask(env, "claude-code", call)[0] and not ask((env[0], other), "claude-code", call)[0]
