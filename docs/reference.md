@@ -197,12 +197,12 @@ Skill folders are hashed file by file, dotfiles included. Symlinked skills are l
 { "unknown_servers": ["claude.ai Gmail"] }
 ```
 
-- A list allows the servers it names and denies every other one rigseal never saw. Adding a name there is how you approve such a server; the message of a denied call shows the name to use.
+- A list allows the servers it names and denies every other one rigseal never saw. Adding a name there is how you approve such a server; the message of a denied call shows the name to use. Copilot only tells the tool's name, such as `mail-send`: list its start, `mail`, or the whole name for just that tool.
 - `"deny"` denies them all, `"warn"` is the default.
 - Servers from config files don't belong in the list: `rigseal approve` covers those, and a changed one is denied whatever the list says.
 - A file rigseal can't understand denies every MCP call, so a typo doesn't turn the setting off.
 - It goes by name only: rigseal can't see what such a server runs, or whether it changed.
-- Not covered: skills a server gives Claude Code (`<server>:<skill>`, a plugin's look the same) and tools that list all servers' resources. VS Code's `mcp_...` tools carry a name the server chose itself, so there is no warning for them; with a list or `"deny"`, a tool whose name fits no known server is denied.
+- Not covered: skills a server gives Claude Code (`<server>:<skill>`, a plugin's look the same) and tools that list or read resources without naming a server (Gemini CLI's). Capitals, `-` and `_` in a name make no difference, except for Copilot. VS Code's `mcp_...` tools carry a name the server chose itself, so there is no warning for them, nor for its pull request extension; with a list or `"deny"`, a tool whose name fits no known server is denied.
 
 <a id="not-read-yet"></a>**Not read yet.** A change in any of these is not seen. Each one is a good first contribution:
 

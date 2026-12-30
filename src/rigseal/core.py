@@ -342,9 +342,9 @@ def unknown_servers(home: Path) -> tuple[bool, list[str]]:
     path = lk.settings_path(home)
     if (settings := read_json(path)) is None:
         return False, []
-    value = settings.get("unknown_servers", "warn")
+    value = settings.get("unknown_servers")
     listed = isinstance(value, list) and all(isinstance(n, str) and n.strip() for n in value)
-    if settings.keys() - {"unknown_servers"} or not (listed or value in ("warn", "deny")):
+    if settings.keys() != {"unknown_servers"} or not (listed or value in ("warn", "deny")):
         raise CollectError(f'{path} can only hold "unknown_servers": "warn", "deny" or a list of server names')
     return value != "warn", value if isinstance(value, list) else []
 
@@ -353,7 +353,7 @@ def _first_today(home: Path, agent: str, name: str) -> bool:
     """Whether this warning wasn't given in the last 24 hours. An empty file in the cache folder remembers it."""
     mark = cache_path(home).parent / "warned" / hashlib.sha256(f"{agent}/{name}".encode("utf-8", "replace")).hexdigest()[:32]
     try:
-        if time.time() - mark.stat().st_mtime < 24 * 3600:
+        if abs(time.time() - mark.stat().st_mtime) < 24 * 3600:
             return False
     except OSError:
         pass
@@ -412,8 +412,11 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
         if planted := next((p for f in folders if (p := planted_lock_dir(home, f))), None):
             raise CollectError(planted)  # don't read a lock the repo may have written: it can be huge or hostile
         found, paths, notes, no_lock = [], {}, [], False
-        strict, listed = unknown_servers(home.expanduser()) if gate else (False, [])
+        live: set[str] = set()
+        strict, listed = False, []
         with _within(GATE_SECONDS) if gate else nullcontext():
+            if gate:
+                strict, listed = unknown_servers(home.expanduser())
             for top in dict.fromkeys(project_root(f, home) if f.is_dir() else home for f in folders):
                 ctx = load_ctx(home, top, errors, files=not gate)
                 no_lock = no_lock or ctx.machine is None  # the lock this check read, not one written since
@@ -421,6 +424,7 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
                 known = {f.key for f in found}
                 found += [c for c in here if c.key not in known]
                 paths |= {k: v for k, v in item_paths(ctx).items() if k not in paths}
+                live |= {lk.item_key(i) for i in ctx.items}
                 notes.append(problem)
         note = "; ".join(dict.fromkeys(filter(None, notes))) or None
         if gate:  # no file was hashed, so only what the configs say about MCP servers means anything
@@ -430,7 +434,7 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
         broken = next((errors[a] for a in hooks.LOADS.get(agent, (agent,)) if a in errors), None)
     except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001  never crash the agent, and never let a failed check open the MCP gate
         found, note, paths, broken = [], f"rigseal could not check the agent setup: {e}", {}, str(e) or type(e).__name__
-        no_lock, strict, listed = False, False, []  # broken already denies
+        no_lock, strict, listed, live = False, False, [], set()  # broken already denies
     err = None
     try:
         if no_lock:
@@ -448,11 +452,11 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
         else:
             reply, code = hooks.cursor(payload, found, note, broken)
         passes = gate and not broken and code == 0 and (reply is None or reply.get("permission") == "allow")
-        if passes and (name := hooks.unknown_server(agent, payload, paths, listed, strict)):
-            text = hooks.unknown_text(name, lk.settings_path(home), strict)
+        if passes and (name := hooks.unknown_server(agent, payload, live, listed, strict)):
+            text = hooks.unknown_text(agent, name, lk.settings_path(home), strict)
             if strict:
                 reply, err, code = hooks.deny(agent, text)
-            elif _first_today(home, agent, name):
+            elif _first_today(home, agent, name.split("-")[0] if agent == "copilot" else name):
                 reply = hooks.warn(agent, f"{text} {hooks.show(note, 600)}" if note else text)
         return (json.dumps(reply) if reply is not None else None), err, code
     except Exception as e:  # noqa: BLE001  a reply that can't be built must not read as "allow"

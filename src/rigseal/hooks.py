@@ -148,17 +148,22 @@ def _resource(payload: dict, drifted: dict[str, Change], note: str | None, known
     return _claude_deny(_deny_text(c, note) + ("" if named and c is drifted.get(name) else " This call can't be tied to a server rigseal knows.")), 0
 
 
-def unknown_server(agent: str, payload: dict, paths: Iterable[str], listed: list[str], strict: bool) -> str | None:
-    """The server a call goes to when it is in no config rigseal read (`paths`) and not `listed` by the user, else None.
-    None too when the call doesn't tell. `strict`: also a VS Code tool that can't be tied to a known server."""
+def unknown_server(agent: str, payload: dict, keys: Iterable[str], listed: list[str], strict: bool) -> str | None:
+    """The server a call goes to when it is in no config rigseal read (`keys`) and not `listed` by the user, else None.
+    None too when the call doesn't tell. For Copilot it is the tool, which starts with the server's name.
+    `strict`: also a VS Code tool that can't be tied to a known server."""
     tool = str(payload.get("tool_name") or "")
     if agent == "copilot":
-        ours = [p[3] for k in paths if (p := _parts(k))[2] == "mcp" and (p[0] in ("copilot-cli", "vscode") or p[:2] == ("claude-code", "project"))]
+        ours = [p[3] for k in keys if (p := _parts(k))[2] == "mcp" and (p[0] in ("copilot-cli", "vscode") or p[:2] == ("claude-code", "project"))]
+        if tool in listed:
+            return None
+        if tool.startswith("github-pull-request_") and not strict:  # VS Code's own pull request extension, not a server
+            return None
         if tool.startswith("mcp_"):  # the name in the middle is the server's own, so an approved one can look unknown
             known = any((n := _norm(name)) and _norm(tool[4:]).startswith(n + "_") for name in [*ours, *listed])
             return None if known or not strict else tool
-        return None if any(_copilot_server(name, tool) for name in [*ours, *listed]) else tool
-    known = {*drifted_servers([Change(k, "known", "") for k in paths], agent), *map(_norm, listed)}
+        return None if any(_copilot_server(name, tool, sure=True) for name in [*ours, *listed]) else tool
+    known = {*drifted_servers([Change(k, "known", "") for k in keys], agent), *map(_norm, listed)}
     args = payload.get("tool_input")
     if agent == "cursor":
         name = payload.get("mcp_server_name")
@@ -168,22 +173,25 @@ def unknown_server(agent: str, payload: dict, paths: Iterable[str], listed: list
     elif not tool.startswith("mcp__"):  # a resource tool, or a skill, whose name can be a plugin's as well
         name = args.get("server") if isinstance(args, dict) and "resource" in tool.lower() else None
     elif agent == "codex":
-        names = _codex_names(tool)
+        names = [n for n in _codex_names(tool) if n != "mcp"] + _codex_names(tool.removeprefix("mcp__"))
         return None if any(n in known for n in names) else next(iter(names), tool)
     else:
         info = payload.get("mcp_server")
         name = info.get("name") if isinstance(info, dict) else None
-        if _server_in_tool(tool, known) in known:
+        if not name and _server_in_tool(tool, known) in known:
             return None
         name = name or tool.removeprefix("mcp__").split("__")[0]
     return name if isinstance(name, str) and name.strip() and _norm(name) not in known else None
 
 
-def unknown_text(name: str, settings: Path, denied: bool) -> str:
-    text = f'rigseal: MCP server "{show(name)}" is in no config file rigseal reads, so nobody approved it' + (", and your settings deny such servers." if denied else " and a change to it goes unnoticed.")
+def unknown_text(agent: str, name: str, settings: Path, denied: bool) -> str:
+    tool = agent == "copilot"
+    what = f'tool "{show(name)}" fits no MCP server in a config file' if tool else f'MCP server "{show(name)}" is in no config file'
+    text = f"rigseal: {what} rigseal reads, so nobody approved it" + (", and your settings deny such servers." if denied else " and a change to it goes unnoticed.")
+    name_is = "its server's name (the start of the tool's name)" if tool else "its name"
     if denied:
-        return f'{text} If you trust it, add its name to the list "unknown_servers" in {show(settings, 200)} yourself. An agent must not do that.'
-    return f'{text} To allow only servers you name, put {{"unknown_servers": ["name"]}} in {show(settings, 200)}.'
+        return f'{text} If you trust it, add {name_is} to the list "unknown_servers" in {show(settings, 200)} yourself. An agent must not do that.'
+    return f'{text} To allow it and no other such server, put {name_is} in {show(settings, 200)}, like this: {{"unknown_servers": ["name"]}}.'
 
 
 def deny(agent: str, text: str) -> tuple[dict | None, str | None, int]:
@@ -322,12 +330,18 @@ def copilot(payload: dict, found: list[Change], note: str | None, broken: str | 
     return (None, _deny_text(hit, note), 2) if hit else (None, None, 0)
 
 
-def _copilot_server(name: str, tool: str) -> bool:
-    """Whether a Copilot tool name can belong to this server. `a-b` with `c` and `a` with `b-c` look the same: both count."""
+def _copilot_server(name: str, tool: str, sure: bool = False) -> bool:
+    """Whether a Copilot tool name can belong to this server. `a-b` with `c` and `a` with `b-c` look the same: both count.
+    `sure`: a name in another script has to be the one in the tool, not just any."""
     names = {name, re.sub(r"#\d+$", "", name)}
     for n in names | {n.split(":", 1)[-1] for n in names}:  # a plugin's server is `<plugin>:<server>` here
         if not n.isascii() and "xn--" in tool:
-            return True
+            if not sure:
+                return True
+            try:
+                n = n.encode("idna").decode()
+            except UnicodeError:
+                continue
         if re.sub(r"[^a-z0-9_-]", "-", tool.lower()).startswith(re.sub(r"[^a-z0-9_-]", "-", n.lower()) + "-"):
             return True
     return False
