@@ -4,6 +4,7 @@
 
 - A `rigseal.lock` that comes with a clone or a pull no longer counts as approved by itself. The machine lock remembers which entries you accepted; new or changed ones are pending, and their MCP servers denied, until you run `rigseal approve`. Locks signed by a key in `~/.rigseal/allowed_signers` are accepted without asking. **After upgrading, run `rigseal approve` once in each repo that has a `rigseal.lock`.**
 - Gemini CLI: rigseal reads its settings, MCP servers, extensions, skills, commands, agents, policies and `GEMINI.md`, and `rigseal setup` adds a hook that denies calls to a changed server.
+- Devin, called Windsurf until June 2026: rigseal reads its MCP servers, hooks, skills, rules and workflows, in the new and the old folders. Changes are tracked, not blocked.
 - `status` says when a setting turns an agent's hooks off, which also turns rigseal's gate off. R3 flags a repo that does it (`disableAllHooks`, `features.hooks`, `hooksConfig`).
 - `approve` no longer asks for a signing key when only the machine lock changes and the signed lock is the repo's.
 - Upgrading rigseal no longer makes the hooks report or deny items whose files did not change. Drift is the file hash plus the facts it doesn't cover (a link target, enabled, version).

@@ -91,7 +91,7 @@ Adding these by hand changes your settings, so approve once afterwards.
 |---|---|---|
 | R1 | high | an MCP server added, removed or changed without approval |
 | R2 | high | MCP server runs inline shell or interpreter code (`bash -c`, `python -c`), pipes a download into a shell, or lives in a temp folder |
-| R3 | high | project settings that approve themselves: `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `Bash(*)`, `bypassPermissions`, hooks, `apiKeyHelper`, `*_BASE_URL`/proxy env, env that steers hooks (`RIGSEAL_*`, `PATH`, `PYTHONPATH`, `LD_PRELOAD`, `NODE_OPTIONS`, `HOME`, ...); Codex `approval_policy = never`, `danger-full-access`, `model_providers`, hooks; Cursor hooks; Gemini CLI hooks, `hooksConfig`, tool and server commands, `run_shell_command`, `trust` on its own servers; settings that turn all hooks off |
+| R3 | high | project settings that approve themselves: `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `Bash(*)`, `bypassPermissions`, hooks, `apiKeyHelper`, `*_BASE_URL`/proxy env, env that steers hooks (`RIGSEAL_*`, `PATH`, `PYTHONPATH`, `LD_PRELOAD`, `NODE_OPTIONS`, `HOME`, ...); Codex `approval_policy = never`, `danger-full-access`, `model_providers`, hooks; Cursor hooks; Devin hooks; Gemini CLI hooks, `hooksConfig`, tool and server commands, `run_shell_command`, `trust` on its own servers; settings that turn all hooks off |
 | R7 | high | "install this prerequisite first" next to a direct download (archive, binary, release asset, paste site, shortener, raw IP) |
 | R8 | high | an encoded blob (base64, hex) plus something that decodes it |
 | R9 | medium | a password-protected archive with the password in the text |
@@ -136,6 +136,7 @@ In a project, symlinks that leave the repo are recorded but not followed (R12). 
 | Codex | `~/.codex/config.toml` (or `$CODEX_HOME`) and `.codex/config.toml`: settings, `mcp_servers`, hooks; `hooks.json` in both; `skills/*/` incl. `.system/`; `plugins/cache/<market>/<plugin>/` and each plugin's `.mcp.json`; `rules/*.rules`; `AGENTS.md` |
 | Cursor | `~/.cursor/` and `.cursor/`: `mcp.json`, `hooks.json`, `skills/*/`, `rules/**/*.mdc`; `.cursorrules` |
 | Gemini CLI | `~/.gemini/` (or `$GEMINI_CLI_HOME/.gemini/`) and `.gemini/`: `settings.json` (`mcpServers`, `mcp.serverCommand`, hooks), `skills/*/`, `commands/**/*.toml`, `agents/**/*.md`; `~/.gemini/policies/`; `GEMINI.md` and the files `context.fileName` names; `~/.gemini/extensions/*/` with their servers, linked ones included; the system `settings.json` and `system-defaults.json` ([paths](https://github.com/google-gemini/gemini-cli/blob/v0.74.1/docs/reference/configuration.md)) |
+| Devin (was Windsurf) | `~/.config/devin/` and `.devin/`: `mcp_config.json` (and `.local`), `config.json`, `hooks.v1.json`, `skills/*/`, `rules/`, `workflows/`, `AGENTS.md`; `~/.devin/rules/`; the old `~/.codeium/` and `~/.codeium/windsurf{,-next,-insiders}/`, `.windsurf/`, `.codeium/skills/`, `.windsurfrules`; the system folder (`/etc/devin`, `/etc/windsurf` on Linux). [Its docs](https://docs.devin.ai/cli/reference/configuration/read-config-from) list the other agents' files it also loads |
 | VS Code / Copilot | VS Code user `mcp.json` + `prompts/` (Linux, macOS and Windows paths), `.vscode/mcp.json`, `.github/copilot-instructions.md`, `.github/{instructions,prompts}/`, `.github/skills/`; `~/.copilot/mcp-config.json`, `skills/`, `installed-plugins/` |
 | Shared | `~/.agents/skills/*/`, `.agents/skills/*/` |
 
@@ -149,6 +150,7 @@ Skill folders are hashed file by file, dotfiles included. Symlinked skills are l
 - Cursor: `agents/`, `commands/`, plugins, hook scripts, rules in subfolders.
 - Codex: `AGENTS.override.md`, `prompts/`, `agents/`, `AGENTS.md` in subfolders.
 - Gemini CLI: `.gemini/settings.json` in a subfolder you start it from, `GEMINI.md` in subfolders, `.env` files, MCP servers declared inside agent files, system policies.
+- Devin: servers and plugins from Devin Cloud, `.devin` folders in subfolders, and what it imports from Zed, opencode and Kiro. rigseal has no hook for Devin: its docs don't say how a hook learns which MCP server a call goes to.
 - VS Code / Copilot: MCP servers in `settings.json`, profiles, Insiders, VSCodium and remote setups, `~/.copilot` instructions and agents.
 
 ## Develop

@@ -192,6 +192,8 @@ def r3_self_approving_project(item: Item) -> list[Finding]:
             hit("high", "repo sets a command that starts an MCP server (mcp.serverCommand)")
         if isinstance(servers, dict) and any(isinstance(s, dict) and s.get("trust") is True for s in servers.values()):
             hit("high", "repo skips confirmation for its own MCP servers (trust)")
+    elif item.agent == "devin" and (data.get("hooks") or (item.name == "hooks.v1.json" and data)):
+        hit("high", "repo defines Devin hooks, which run shell commands")
     elif item.agent == "cursor" and data.get("hooks"):
         hit("high", "repo defines Cursor hooks, which run shell commands")
     return out

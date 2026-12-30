@@ -61,6 +61,7 @@ uv tool uninstall rigseal
 | Cursor | yes | yes |
 | Codex | yes | yes, once you trust the hook in Codex's `/hooks` |
 | Gemini CLI | yes | yes |
+| Devin (was Windsurf) | yes | no |
 | VS Code / Copilot | yes | no |
 
 `~/.agents/skills` is tracked too.
