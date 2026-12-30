@@ -217,8 +217,8 @@ def signature_problems(ctx: Ctx, repo_only: bool, require: bool, allowed: Path |
     return problems
 
 
-AGENTS = ("claude-code", "cursor", "codex")
-GATE_EVENTS = ("PreToolUse", "beforeMCPExecution")  # run before every MCP call: these read config files only
+AGENTS = ("claude-code", "cursor", "codex", "gemini-cli")
+GATE_EVENTS = ("PreToolUse", "beforeMCPExecution", "BeforeTool")  # run before every MCP call: these read config files only
 
 
 def _session_folder(agent: str, payload: dict) -> Path:
@@ -304,6 +304,8 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
             reply, code = hooks.claude_code(payload, found, paths, note, broken)
         elif agent == "codex":
             reply, code = hooks.codex(payload, found, paths, note, broken)
+        elif agent == "gemini-cli":
+            reply, code = hooks.gemini(payload, found, note, broken)
         else:
             reply, code = hooks.cursor(payload, found, note, broken)
         return (json.dumps(reply) if reply is not None else None), None, code

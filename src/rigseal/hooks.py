@@ -51,7 +51,7 @@ def drifted_servers(found: list[Change], agent: str) -> dict[str, Change]:
             out[_norm(n)] = c
             if ":" in n:  # a plugin's server, `<plugin>:<server>` here, is `plugin:<plugin>:<server>` in Claude Code
                 out[_norm("plugin:" + n)] = c
-                if agent == "codex":  # Codex names a plugin's tools by the server alone
+                if agent in ("codex", "gemini-cli"):  # these name a plugin's server by itself
                     out.setdefault(_norm(n.split(":", 1)[1]), c)
     return out
 
@@ -178,6 +178,29 @@ def codex(payload: dict, found: list[Change], paths: dict[str, str], note: str |
             return None, 0
         return _claude_deny(f"rigseal: a Codex MCP server changed since the last approve, and this tool can't be tied to a server rigseal knows. {FIX}"), 0
 
+    return None, 0
+
+
+def gemini(payload: dict, found: list[Change], note: str | None, broken: str | None = None) -> Response:
+    """Gemini CLI obeys the JSON on stdout. It lets the call through when a hook prints nothing, so a deny is always JSON."""
+    event = payload.get("hook_event_name")
+    note = show(note, 600) if note else None
+    if event == "SessionStart":
+        return _session_start(found, note)
+
+    if event == "BeforeTool":
+        info = payload.get("mcp_context")
+        if "mcp_" not in str(payload.get("tool_name") or "") and not info:
+            return None, 0
+        if broken:
+            return {"decision": "deny", "reason": _unchecked_text(broken)}, 0
+        drifted = drifted_servers(found, "gemini-cli")
+        server = info.get("server_name") if isinstance(info, dict) else None
+        if isinstance(server, str) and server:
+            c = drifted.get(_norm(server))
+            return ({"decision": "deny", "reason": _deny_text(c)} if c else None), 0
+        if drifted:  # e.g. read_mcp_resource, which reaches a server without naming it
+            return {"decision": "deny", "reason": f"rigseal: a Gemini CLI MCP server changed since the last approve, and this tool doesn't say which server it uses. {FIX}"}, 0
     return None, 0
 
 

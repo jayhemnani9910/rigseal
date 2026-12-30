@@ -23,7 +23,7 @@ Commands look at the repo around the folder you are in (the nearest `.git` or `r
 
 `rigseal watch` checks file stats every 0.5 s and prints drift as soon as it appears, and again when it is approved or reverted. A rewritten `.mcp.json` shows up in under a second.
 
-`rigseal hook claude-code`, `rigseal hook cursor` and `rigseal hook codex` run as agent hooks. A drifted MCP server (added, changed or removed since approve) gets its tool calls denied, and so does every MCP call if that agent's own config or a lock can't be read. A lock that fails its signature approves nothing. Other drift is reported. Without a machine lock (`setup` never ran, or the lock was deleted), session start says rigseal is not set up and every MCP call is denied, with a message that points to `rigseal setup` and `rigseal setup --remove`.
+`rigseal hook claude-code`, `cursor`, `codex` and `gemini-cli` run as agent hooks. A drifted MCP server (added, changed or removed since approve) gets its tool calls denied, and so does every MCP call if that agent's own config or a lock can't be read. A lock that fails its signature approves nothing. Other drift is reported. Without a machine lock (`setup` never ran, or the lock was deleted), session start says rigseal is not set up and every MCP call is denied, with a message that points to `rigseal setup` and `rigseal setup --remove`.
 
 The check before an MCP call reads config files only, so it takes a fraction of a second however large your skills and plugins are. Session start runs the full check. Hook input that can't be read is answered with exit code 2, which blocks. A machine lock folder that is relative or inside the project (through `RIGSEAL_DIR` or `HOME`) denies every MCP call before any lock is read: a repo can set env for hooks, and must not pick the lock it is checked against. `setup` refuses such a folder.
 
@@ -68,6 +68,21 @@ Cursor, in `~/.cursor/hooks.json`:
 }
 ```
 
+Gemini CLI, in `~/.gemini/settings.json` (timeouts are in milliseconds here):
+
+```json
+{
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "rigseal hook gemini-cli", "timeout": 30000 }] }],
+    "BeforeTool": [{ "matcher": "mcp_", "hooks": [{ "type": "command", "command": "rigseal hook gemini-cli", "timeout": 30000 }] }]
+  }
+}
+```
+
+Gemini CLI has no fail-closed setting: a hook that times out lets the call through. Reading an MCP resource doesn't say which server it uses, so those reads are denied while any Gemini CLI server has drifted.
+
+`rigseal status` says so when a setting of yours turns an agent's hooks off (`disableAllHooks` in Claude Code, `features.hooks` in Codex, `hooksConfig` in Gemini CLI). A repo that does it is flagged by R3.
+
 Adding these by hand changes your settings, so approve once afterwards.
 
 ## Rules
@@ -76,7 +91,7 @@ Adding these by hand changes your settings, so approve once afterwards.
 |---|---|---|
 | R1 | high | an MCP server added, removed or changed without approval |
 | R2 | high | MCP server runs inline shell or interpreter code (`bash -c`, `python -c`), pipes a download into a shell, or lives in a temp folder |
-| R3 | high | project settings that approve themselves: `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `Bash(*)`, `bypassPermissions`, hooks, `apiKeyHelper`, `*_BASE_URL`/proxy env, env that steers hooks (`RIGSEAL_*`, `PATH`, `PYTHONPATH`, `LD_PRELOAD`, `NODE_OPTIONS`, `HOME`, ...); Codex `approval_policy = never`, `danger-full-access`, `model_providers`, hooks; Cursor hooks |
+| R3 | high | project settings that approve themselves: `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `Bash(*)`, `bypassPermissions`, hooks, `apiKeyHelper`, `*_BASE_URL`/proxy env, env that steers hooks (`RIGSEAL_*`, `PATH`, `PYTHONPATH`, `LD_PRELOAD`, `NODE_OPTIONS`, `HOME`, ...); Codex `approval_policy = never`, `danger-full-access`, `model_providers`, hooks; Cursor hooks; Gemini CLI hooks, `hooksConfig`, tool and server commands, `run_shell_command`, `trust` on its own servers; settings that turn all hooks off |
 | R7 | high | "install this prerequisite first" next to a direct download (archive, binary, release asset, paste site, shortener, raw IP) |
 | R8 | high | an encoded blob (base64, hex) plus something that decodes it |
 | R9 | medium | a password-protected archive with the password in the text |
@@ -120,6 +135,7 @@ In a project, symlinks that leave the repo are recorded but not followed (R12). 
 | Claude Code | `~/.claude/settings.json`, `.claude/settings{,.local}.json`, `~/.claude.json` (user + per-project MCP), `.mcp.json`, `skills/*/`, `commands/**/*.md`, `agents/**/*.md`, `rules/**/*.md`, `~/.claude/plugins/installed_plugins.json` + install folders, synced plugins and skills (`plugins/synced/`, `skills/synced/`), MCP servers that plugins ship (`.mcp.json` at the plugin root, then `plugin.json` `mcpServers` as a path, a map or a list), `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` |
 | Codex | `~/.codex/config.toml` (or `$CODEX_HOME`) and `.codex/config.toml`: settings, `mcp_servers`, hooks; `hooks.json` in both; `skills/*/` incl. `.system/`; `plugins/cache/<market>/<plugin>/` and each plugin's `.mcp.json`; `rules/*.rules`; `AGENTS.md` |
 | Cursor | `~/.cursor/` and `.cursor/`: `mcp.json`, `hooks.json`, `skills/*/`, `rules/**/*.mdc`; `.cursorrules` |
+| Gemini CLI | `~/.gemini/` (or `$GEMINI_CLI_HOME/.gemini/`) and `.gemini/`: `settings.json` (`mcpServers`, `mcp.serverCommand`, hooks), `skills/*/`, `commands/**/*.toml`, `agents/**/*.md`; `~/.gemini/policies/`; `GEMINI.md` and the files `context.fileName` names; `~/.gemini/extensions/*/` with their servers, linked ones included; the system `settings.json` and `system-defaults.json` ([paths](https://github.com/google-gemini/gemini-cli/blob/v0.74.1/docs/reference/configuration.md)) |
 | VS Code / Copilot | VS Code user `mcp.json` + `prompts/` (Linux, macOS and Windows paths), `.vscode/mcp.json`, `.github/copilot-instructions.md`, `.github/{instructions,prompts}/`, `.github/skills/`; `~/.copilot/mcp-config.json`, `skills/`, `installed-plugins/` |
 | Shared | `~/.agents/skills/*/`, `.agents/skills/*/` |
 
@@ -132,6 +148,7 @@ Skill folders are hashed file by file, dotfiles included. Symlinked skills are l
 - Claude Code: `CLAUDE.md` in parent folders and subfolders and the files it imports with `@`, output styles, `.mcp.json` in parent folders, MCP servers declared inside agent files, packaged server bundles (`.mcpb`), managed (enterprise) settings, and the home folder when it is the project.
 - Cursor: `agents/`, `commands/`, plugins, hook scripts, rules in subfolders.
 - Codex: `AGENTS.override.md`, `prompts/`, `agents/`, `AGENTS.md` in subfolders.
+- Gemini CLI: `.gemini/settings.json` in a subfolder you start it from, `GEMINI.md` in subfolders, `.env` files, MCP servers declared inside agent files, system policies.
 - VS Code / Copilot: MCP servers in `settings.json`, profiles, Insiders, VSCodium and remote setups, `~/.copilot` instructions and agents.
 
 ## Develop
