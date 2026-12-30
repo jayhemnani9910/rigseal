@@ -129,7 +129,7 @@ class Lock:
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp.unlink(missing_ok=True)  # a link a repo left under this name is removed, never written through
-            with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666), "w") as f:  # O_EXCL follows no link
+            with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666), "w", encoding="utf-8", newline="\n") as f:  # O_EXCL follows no link
                 f.write(text)
         except OSError as e:
             raise CollectError(f"cannot write {self.path}: {e}") from e
@@ -151,7 +151,7 @@ def read_lock(path: Path, repo: bool = False) -> Lock | None:
             raise CollectError(f"{path} is not a regular file; not reading it")
         if repo and path.stat().st_size > MAX_REPO_LOCK_BYTES:
             raise CollectError(f"{path} is over {MAX_REPO_LOCK_BYTES // 2**20} MB; not reading it")
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         if "\n<<<<<<< " in "\n" + text:
             raise CollectError(
                 f"{path} has merge conflicts. Merge the config files first, then take one whole side of the lock: "
@@ -285,6 +285,25 @@ def _same_record(old: dict, new: dict) -> bool:
     wrote the entry, or someone made its details up so a reviewer sees something harmless."""
     was, now = ({k: v for k, v in (e.get("details") or {}).items() if k not in LABELS} for e in (old, new))
     return was == now and old.get("files", {}) == new["files"]
+
+
+def from_0_2_0(locked: dict[str, dict], current: dict[str, dict], whole: Callable[[str], str]) -> dict[str, dict]:
+    """Entries 0.2.0 wrote in another form, read as this version would, so that a real change stands out from the
+    upgrade. It hashed a settings file as a whole (`whole` does that for a key), and had the version folder in the
+    file names of a Codex plugin."""
+    out = dict(locked)
+    for key, old in locked.items():
+        new, files = current.get(key), old.get("files") or {}
+        if new is None or files.keys() & new["files"].keys():
+            continue
+        if old.get("kind") == "settings" and list(files) == [old.get("name")] and files[old["name"]] == whole(key):
+            out[key] = {**old, "sha256": new["sha256"]}
+        elif old.get("kind") == "plugin" and old.get("agent") == "codex":
+            inside = {name: sha for name, sha in files.items() if "/" in name or not name.startswith(".")}
+            bare = {name.partition("/")[2]: sha for name, sha in inside.items()}
+            if len({name.partition("/")[0] for name in inside}) == 1 and bare.keys() & new["files"].keys():
+                out[key] = {**old, "files": bare, "sha256": new["sha256"] if bare == new["files"] else old["sha256"]}
+    return out
 
 
 def diff_entries(locked: dict[str, dict], current: dict[str, dict], lock_name: str) -> list[Change]:

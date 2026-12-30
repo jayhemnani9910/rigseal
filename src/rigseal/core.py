@@ -18,7 +18,7 @@ from rigseal.capabilities import enrich
 from rigseal.collectors import AGENTS_OF, COLLECTORS
 from rigseal.collectors.gitignore import is_ignored, is_sparse, tracked
 from rigseal.collectors.scripts import script_items
-from rigseal.model import CollectError, Item, one_scan
+from rigseal.model import CollectError, Item, hash_file, one_scan
 from rigseal.signing import SignError
 
 
@@ -75,9 +75,9 @@ def main_checkout(project: Path) -> str:
     top = next((f for f in (project, *project.parents) if (f / ".git").exists()), project)
     link = top / ".git"
     try:
-        if link.is_file() and link.stat().st_size < 4096 and (text := link.read_text()).startswith("gitdir:"):
+        if link.is_file() and link.stat().st_size < 4096 and (text := link.read_text(encoding="utf-8")).startswith("gitdir:"):
             entry = (top / text.removeprefix("gitdir:").strip()).resolve()
-            listed = Path((entry / "gitdir").read_text().strip())
+            listed = Path((entry / "gitdir").read_text(encoding="utf-8").strip())
             if entry.parent.name == "worktrees" and entry.parents[1].name == ".git" and (entry / listed).resolve() == link.resolve():
                 return str(entry.parents[2] / project.relative_to(top))
     except (OSError, ValueError):
@@ -154,12 +154,17 @@ MAX_SIG_BYTES = 64 * 1024  # an SSH signature is a few hundred bytes
 
 def changes(ctx: Ctx, repo_only: bool) -> list[lk.Change]:
     """Drift against the locks. A missing repo lock counts as empty, so a fresh clone's MCP servers show as added."""
-    result = [c for c in lk.diff_entries(ctx.repo.items if ctx.repo else {}, ctx.current.repo, "repo") if c.key not in ctx.left_out]
+    paths = {lk.item_key(i): Path(i.path) for i in ctx.items}
+
+    def diff(locked: dict[str, dict], current: dict[str, dict], name: str) -> list[lk.Change]:
+        return lk.diff_entries(lk.from_0_2_0(locked, current, lambda key: hash_file(paths[key])), current, name)
+
+    result = [c for c in diff(ctx.repo.items if ctx.repo else {}, ctx.current.repo, "repo") if c.key not in ctx.left_out]
     if not repo_only:
         if ctx.machine is None:
             raise NotSetUp(f"no machine lock at {lk.machine_lock_path(ctx.home)}. Run `rigseal setup` first. `check` and `diff` can look at this repo's lock alone with --repo.")
-        result += lk.diff_entries(ctx.machine.items, ctx.current.machine, "machine")
-        local = lk.diff_entries(ctx.machine.projects.get(ctx.project_key, {}), ctx.current.local, "machine")
+        result += diff(ctx.machine.items, ctx.current.machine, "machine")
+        local = diff(ctx.machine.projects.get(ctx.project_key, {}), ctx.current.local, "machine")
         known = ctx.machine.accepted.get(ctx.repo_key, {})  # accepted before, say on another branch or in another worktree
         result += [c for c in local if c.status == "outdated" or c.key not in ctx.current.local or lk.unaccepted(known, {c.key: ctx.current.local[c.key]})]
         result = _with_unaccepted(ctx, result)

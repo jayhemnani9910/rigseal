@@ -111,10 +111,11 @@ def _plugins(cache: Path, enabled: dict) -> list[Item]:
         for plugin in (p for p in common.children(market) if p.is_dir()):
             name = f"{plugin.name}@{market.name}"
             entry = enabled.get(name)
-            details = {"enabled": bool(entry.get("enabled")) if isinstance(entry, dict) else False}
+            details: dict = {"enabled": bool(entry.get("enabled")) if isinstance(entry, dict) else False}
             inside = [p for p in common.children(plugin) if p.is_dir() or not p.name.startswith(".")]  # not Codex's receipts
             only = inside[0] if len(inside) == 1 and inside[0].is_dir() and not inside[0].is_symlink() else None
-            # File names without the version, or an update would look like a whole new plugin.
+            if only:  # file names go without the version, or an update would look like a whole new plugin
+                details["version"] = only.name
             items.append(common.tree_item(AGENT, only or plugin, "plugin", "plugin", name, details))
             for version in (p for p in inside if p.is_dir()):
                 for mcp in _plugin_servers(version, plugin.name):

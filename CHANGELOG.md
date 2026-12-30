@@ -4,6 +4,8 @@
 
 **Upgrade everyone on a team and the Action's tag together:** 0.2.0 doesn't know the new entries in `rigseal.lock`, reports them as changed and denies calls to npx/uvx servers in it. If you sign the lock, whoever signs goes first: they run `rigseal approve` and commit.
 
+**Run `rigseal check` with 0.2.0 once more before you upgrade, and look at anything it shows.** This version reads more and names some items differently, so a change made just before the upgrade can look like part of it. For settings files it tells you whether they are as you approved them.
+
 **Going back to 0.2.0:** run `rigseal setup --remove` with this version first, since 0.2.0 can't run or remove the Gemini CLI and Copilot hooks. Then run `setup` with 0.2.0, and `approve` once in each repo with a `rigseal.lock`.
 
 - A `rigseal.lock` that comes with a clone or a pull no longer counts as approved by itself. The machine lock remembers which entries you accepted; new or changed ones are pending, and their MCP servers denied, until you run `rigseal approve`. A teammate's signature doesn't replace that. **After upgrading, run `rigseal approve` once in each repo that has a `rigseal.lock`.**
@@ -28,10 +30,11 @@
 - The advice for a merge conflict now also works when only `rigseal.lock.sig` conflicts, and the first `setup` in a clone names only the servers it allows and says what waits.
 - GitHub Action: names from a pull request can't act as commands in the job log, and with several locks in one repo (`working-directory`) each has its own comment, code scanning category and right file paths. On a pull request that is open while you upgrade, delete the old comment by hand.
 - More of Claude Code's settings that only change looks are no drift, nor is its `skills/.trash`.
-- Codex: the servers of plugins in the newer format (`plugin.json` with `mcp.json`) are checked; a changed one got through. A plugin update shows the files that changed, not a new server and a whole new plugin. Codex plugins show up as changed once.
+- Codex: the servers of plugins in the newer format (`plugin.json` with `mcp.json`) are checked; a changed one got through. A plugin update shows the files that changed, not a new server and a whole new plugin.
 - Copilot CLI: each installed plugin is an item of its own, not one per marketplace. They show up as new once, and the marketplaces as removed.
 - Servers in a project's `.mcp.json` without the `mcpServers` wrapper, which VS Code accepts, are checked. So are those of Codex plugins with only Cursor's manifest. Picking a model in Devin, or an advisor model in Claude Code, is no drift.
 - Claude Code: a plugin update that changes none of its files is no drift.
+- Windows: servers added with `claude mcp add` are found, a signed lock written there holds on Linux and in CI, text is read as UTF-8, link targets are written the same everywhere, and a repo can't make rigseal open a file on another server (`\\host\share`). Tested by playing Windows on Linux only.
 - `setup` takes its hooks out again when the first lock can't be written, say because the key can't sign. They would have blocked every MCP call.
 - R13 leaves Russian words with a Latin part alone, unless every Cyrillic letter in them looks like a Latin one.
 - `watch` goes on when one agent's config is broken, and no longer calls a change approved when the machine lock is gone. `approve` warns before it asks, not after, when other projects' approvals would be lost.

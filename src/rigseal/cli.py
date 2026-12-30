@@ -166,7 +166,9 @@ def print_changes(found: list[lk.Change], findings: dict[str, list[Finding]], al
             continue
         groups = (("changed", c.files_changed), ("new" if kind == "settings" else "new file", c.files_added), ("gone", c.files_removed))
         if kind == "settings" and c.files_removed == [c.key.rsplit("/", 1)[-1]]:
-            out.print(f"    An older rigseal recorded this file as a whole, so what changed can't be told. It sets: {safe(', '.join(c.files_added)) or 'nothing that counts'}")
+            if c.status == "outdated":
+                continue
+            out.print(f"    An older rigseal recorded this file as a whole. It has changed since you approved it, but what can't be told. It sets: {safe(', '.join(c.files_added)) or 'nothing that counts'}")
         elif kind == "plugin" and not all_files:  # a plugin update touches many files; what it can now do matters more
             counts = ", ".join(f"{len(files)} {label}" for label, files in groups if files)
             if counts:
@@ -486,7 +488,7 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
             if signer:  # once a signing worked: a list with no signed lock behind it would fail every later check
                 signers = lk.rigseal_dir(ctx.home) / "allowed_signers"
                 signers.parent.mkdir(parents=True, exist_ok=True)
-                signers.write_text(signer)
+                signers.write_text(signer, encoding="utf-8")
                 out.print(f"trusting your signing key in {safe(signers)}")
                 signer = None
     except (SignError, CollectError) as e:

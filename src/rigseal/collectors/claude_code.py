@@ -11,6 +11,7 @@ from rigseal.model import Item, tree_digest
 from rigseal.readers import read_json
 
 AGENT = "claude-code"
+WINDOWS = os.name == "nt"
 
 # Settings keys that can run code, widen permissions or redirect traffic.
 RISKY_SETTINGS_KEYS = (
@@ -113,10 +114,17 @@ def _user_mcp(path: Path, project: Path | None) -> list[Item]:
     servers: dict = {}
     if project is not None and isinstance(projects, dict):
         for folder in _project_keys(project):
-            entry = projects.get(str(folder))
-            if isinstance(entry, dict) and isinstance(entry.get("mcpServers"), dict):
-                servers |= entry["mcpServers"]
+            for name, entry in projects.items():
+                if _same_folder(name, folder) and isinstance(entry, dict) and isinstance(entry.get("mcpServers"), dict):
+                    servers |= entry["mcpServers"]
     return items + mcp_items(servers, "local", path)
+
+
+def _same_folder(name: str, folder: Path) -> bool:
+    """On Windows Claude Code writes C:/Users/me/app, sometimes with a small c."""
+    if WINDOWS:
+        return name.replace("\\", "/").casefold() == str(folder).replace("\\", "/").casefold()
+    return name == str(folder)
 
 
 def _project_keys(project: Path) -> list[Path]:
@@ -125,10 +133,10 @@ def _project_keys(project: Path) -> list[Path]:
     top = next((f for f in (project, *project.parents) if (f / ".git").exists()), project)
     main = top
     try:
-        if (link := top / ".git").is_file() and link.stat().st_size < 4096 and (text := link.read_text()).startswith("gitdir:"):
+        if (link := top / ".git").is_file() and link.stat().st_size < 4096 and (text := link.read_text(encoding="utf-8")).startswith("gitdir:"):
             entry = (top / text.removeprefix("gitdir:").strip()).resolve()
             if (common_dir := entry / "commondir").is_file() and common_dir.stat().st_size < 4096:
-                shared = (entry / common_dir.read_text().strip()).resolve()
+                shared = (entry / common_dir.read_text(encoding="utf-8").strip()).resolve()
                 main = shared.parent if shared.name == ".git" else shared
     except (OSError, ValueError):
         pass

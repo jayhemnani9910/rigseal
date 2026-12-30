@@ -1,5 +1,6 @@
 """What agents and people do all day must not show up as a change."""
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -90,6 +91,25 @@ def test_a_settings_entry_from_0_2_0_does_not_read_as_a_deleted_file(env):
     assert r.exit_code == 1 and "gone" not in r.output
     out = " ".join(r.output.split())
     assert "An older rigseal recorded this file as a whole" in out and "It sets: env, hooks" in out
+    assert "has changed since you approved it" in out
+
+
+def test_a_settings_file_unchanged_since_0_2_0_says_so(env):
+    """Or a change made just before the upgrade would look like the upgrade itself."""
+    path = env[0] / ".claude/settings.json"
+    write(path, {"env": {"A": "b"}, "hooks": {}})
+    cli(env, "init", "--no-sign")
+    lock = env[0] / ".rigseal/machine.lock"
+    doc = json.loads(lock.read_text())
+    entry = doc["items"]["claude-code/user/settings/settings.json"]
+    entry["files"] = {"settings.json": hashlib.sha256(path.read_bytes()).hexdigest()}
+    entry["sha256"] = entry["files"]["settings.json"]
+    lock.write_text(json.dumps(doc))
+    r = cli(env, "check")
+    out = " ".join(r.output.split())
+    assert r.exit_code == 1 and "The files are as approved" in out and "gone" not in out and "has changed" not in out
+    cli(env, "approve", "-y", "--no-sign")
+    assert cli(env, "check").exit_code == 0
 
 
 def test_gemini_noting_that_you_saw_its_question(env):

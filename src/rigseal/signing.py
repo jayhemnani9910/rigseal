@@ -17,7 +17,7 @@ class SignError(Exception):
 def _git_config(key: str, cwd: Path | None = None) -> str | None:
     cwd = cwd if cwd and cwd.is_dir() else None
     try:
-        out = subprocess.run(["git", "config", "--get", key], cwd=cwd, capture_output=True, text=True, errors="replace", check=False)
+        out = subprocess.run(["git", "config", "--get", key], cwd=cwd, capture_output=True, encoding="utf-8", errors="replace", check=False)
     except FileNotFoundError:
         return None
     return out.stdout.strip() or None
@@ -49,7 +49,7 @@ def inline_key(cwd: Path | None = None) -> bool:
 
 def _ssh_keygen(args: list[str], **kwargs) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run(["ssh-keygen", *args], capture_output=True, text=True, check=False, **kwargs)
+        return subprocess.run(["ssh-keygen", *args], capture_output=True, encoding="utf-8", errors="replace", check=False, **kwargs)
     except OSError as e:
         raise SignError(f"cannot run ssh-keygen: {e}") from e
 
@@ -69,7 +69,7 @@ def public_key(key: Path) -> str:
     """The public half of `key`: the .pub given or beside it, else derived from the private key."""
     for path in (key, key.with_name(key.name + ".pub")):
         if path.suffix == ".pub" and path.is_file():
-            return path.read_text().strip()
+            return path.read_text(encoding="utf-8").strip()
     out = _ssh_keygen(["-y", "-f", str(key)])
     if out.returncode != 0:
         raise SignError(f"cannot read the public key of {key}: {' '.join(out.stderr.split())}")
