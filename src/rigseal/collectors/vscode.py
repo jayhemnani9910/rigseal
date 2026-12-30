@@ -18,6 +18,10 @@ RISKY_SETTINGS_KEYS = ("hooks", "disableAllHooks", "enabledPlugins", "extraKnown
 COSMETIC_KEYS = ("$schema", "theme", "model", "banner")
 
 
+PLUGIN_MANIFESTS = ("plugin.json", ".plugin/plugin.json", ".github/plugin/plugin.json", common.MANIFEST)
+PLUGIN_SERVERS = ("mcp.json", ".mcp.json", ".github/mcp.json")
+
+
 def copilot_dir(home: Path) -> Path:
     return Path(os.environ["COPILOT_HOME"]) if os.environ.get("COPILOT_HOME") else home / ".copilot"
 
@@ -27,7 +31,7 @@ def vscode_user_dir(home: Path) -> Path:
         return home / "Library" / "Application Support" / "Code" / "User"
     if sys.platform == "win32":
         return home / "AppData" / "Roaming" / "Code" / "User"
-    return home / ".config" / "Code" / "User"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "Code" / "User"
 
 
 def collect(home: Path, project: Path | None) -> list[Item]:
@@ -52,7 +56,7 @@ def collect(home: Path, project: Path | None) -> list[Item]:
     markets = copilot / "installed-plugins"
     for market in (d for d in (common.children(markets) if markets.is_dir() else []) if d.is_dir()):
         for plugin in (d for d in common.children(market) if d.is_dir()):
-            items += common.plugin_mcp(COPILOT, plugin, plugin.name)
+            items += common.plugin_mcp(COPILOT, plugin, plugin.name, PLUGIN_MANIFESTS, PLUGIN_SERVERS)
 
     if project is not None:
         items += _mcp(VSCODE, project / ".vscode" / "mcp.json", "servers", "project")

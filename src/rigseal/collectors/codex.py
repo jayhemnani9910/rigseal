@@ -35,6 +35,8 @@ def collect(home: Path, project: Path | None) -> list[Item]:
     items: list[Item] = []
 
     config = _config(codex_home / "config.toml", "user", items)
+    for profile in (p for p in common.children(codex_home) if p.name.endswith(".config.toml")) if codex_home.is_dir() else []:
+        _config(profile, "user", items)  # `codex --profile <name>` puts <name>.config.toml on top
     items += _hooks(codex_home / "hooks.json", "user")
     items += skill_dirs(codex_home / "skills", "user", skip=(".system",))
     items += skill_dirs(codex_home / "skills" / ".system", "system")
@@ -90,7 +92,7 @@ def _hooks(path: Path, scope: str, within: Path | None = None) -> list[Item]:
 
 def _plugins(cache: Path, enabled: dict) -> list[Item]:
     """Plugins live in cache/<marketplace>/<plugin>/<version>/. The config says which are enabled.
-    MCP servers come from each version folder's .mcp.json."""
+    MCP servers come from each version folder."""
     if not cache.is_dir():
         return []
     items = []
@@ -101,7 +103,7 @@ def _plugins(cache: Path, enabled: dict) -> list[Item]:
             details = {"enabled": bool(entry.get("enabled")) if isinstance(entry, dict) else False}
             items.append(common.tree_item(AGENT, plugin, "plugin", "plugin", name, details))
             for version in (p for p in common.children(plugin) if p.is_dir()):
-                for mcp in common.plugin_mcp(AGENT, version, plugin.name):
+                for mcp in common.plugin_mcp(AGENT, version, plugin.name, (".codex-plugin/plugin.json", common.MANIFEST)):
                     mcp.details["plugin_enabled"] = details["enabled"]
                     mcp.details["version"] = version.name
                     items.append(mcp)

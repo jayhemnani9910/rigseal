@@ -42,6 +42,8 @@ def _git(folder: Path, args: list[str], stdin: bytes = b"") -> set[str] | None:
 def drop_ignored(items: list[Item], project: Path) -> None:
     """Take ignored files out of the project's skill folders. If that would leave nothing, the skill is somebody's own,
     kept out of git as a whole: it stays as it is."""
+    # Git keeps no empty folders: a skill without a single file was deleted. One that links elsewhere has no files either.
+    items[:] = [i for i in items if i.scope != "project" or i.kind != "skill" or i.files or "link" in i.details]
     trees = {}
     for item in items:
         if item.scope == "project" and item.details.get("truncated"):  # don't let ignored files use up the limit
@@ -57,7 +59,7 @@ def drop_ignored(items: list[Item], project: Path) -> None:
     for item in list(items):
         paths = trees.get(id(item), {})
         out = {name for name, path in paths.items() if path in gone}
-        if out and len(out) == len(paths) and item.kind == "skill" and "SKILL.md" not in paths:
+        if out and len(out) == len(paths) and item.kind == "skill" and "skill.md" not in map(str.lower, paths):
             items.remove(item)  # the skill was deleted, and what Python left behind keeps the folder
         elif out and len(out) < len(paths):
             item.files = [f for f in item.files if f.path not in out]
