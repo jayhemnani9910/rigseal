@@ -222,3 +222,40 @@ def test_vscode_follows_xdg_config_home(env, tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     write(tmp_path / "xdg/Code/User/mcp.json", {"servers": {"db": {"command": "node"}}})
     assert mcp(vscode.collect(*env)) == {"db": "node"}
+
+
+def test_a_manifest_without_servers_also_switches_the_entrys_servers_off(env):
+    """Checked with Claude Code 2.1.358: any plugin.json does, `strict` or not."""
+    cache = env[0] / ".claude/plugins/cache/mk/b/1"
+    write(cache / ".claude-plugin/plugin.json", {"name": "b", "version": "1"})
+    installed(env[0], "b", cache, **servers(entry="node"))
+    assert mcp(claude_code.collect(*env)) == {}
+
+
+def test_what_the_install_record_declares_points_at_that_record(env, local, tmp_path):
+    installed(env[0], "a", env[0] / ".claude/plugins/cache/mk/a/1", **servers(entry="node"))
+    write(tmp_path / "mk/.claude-plugin/marketplace.json", {"plugins": []})
+    assert {Path(i.path).name for i in claude_code.collect(*env) if i.kind == "settings"} == {"installed_plugins.json"}
+
+
+@pytest.mark.parametrize("source", ["../far", "/far", "./x/../../far"])
+def test_a_marketplace_cannot_point_outside_itself(env, local, tmp_path, source):
+    write(tmp_path / "far/.mcp.json", servers(secret="x"))
+    write(env[0] / ".claude/plugins/installed_plugins.json", {"plugins": {"a@mk": [{"installPath": str(env[0] / ".claude/plugins/cache/mk/a/1")}]}})
+    write(tmp_path / "mk/.claude-plugin/marketplace.json", {"plugins": [{"name": "a", "source": source.replace("/far", str(tmp_path / "far")) if source[0] == "/" else source}]})
+    assert mcp(claude_code.collect(*env)) == {"a:db": "node"}
+
+
+def test_a_relative_xdg_config_home_is_ignored(env, monkeypatch):
+    monkeypatch.setattr(vscode.sys, "platform", "linux")
+    monkeypatch.setenv("XDG_CONFIG_HOME", "conf")
+    assert vscode.vscode_user_dir(env[0]) == env[0] / ".config/Code/User"
+
+
+def test_git_output_that_is_not_utf8_is_no_crash(env, monkeypatch):
+    from rigseal.signing import identity
+
+    config = env[0] / "gitconfig"
+    config.write_bytes(b"[user]\n\temail = caf\xe9@example.com\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    assert identity(env[1]).endswith("@example.com")

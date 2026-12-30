@@ -163,9 +163,9 @@ def _source(root: Path, name: str, inst: dict) -> tuple[str, tuple[Path, object]
     entry = next((e for e in (entries if isinstance(entries, list) else []) if isinstance(e, dict) and e.get("name") == plugin), None)
     noted = inst.get("entryDeclarations")
     at = (noted.get("relativeSource") if isinstance(noted, dict) else None) or (entry or {}).get("source")
-    if not isinstance(at, str) or not (Path(base) / at).is_dir():
+    if not isinstance(at, str) or Path(at).is_absolute() or ".." in Path(at).parts or not (Path(base) / at).is_dir():
         return None
-    return str((Path(base) / at).resolve()), (listing, entry if entry is not None else noted)
+    return str((Path(base) / at).resolve()), (listing, entry) if entry is not None else (root / "installed_plugins.json", noted)
 
 
 def _skill_plugins(root: Path, scope: str, within: Path | None = None) -> list[Item]:

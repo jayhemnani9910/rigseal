@@ -31,7 +31,8 @@ def vscode_user_dir(home: Path) -> Path:
         return home / "Library" / "Application Support" / "Code" / "User"
     if sys.platform == "win32":
         return home / "AppData" / "Roaming" / "Code" / "User"
-    return Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "Code" / "User"
+    xdg = os.environ.get("XDG_CONFIG_HOME", "")
+    return (Path(xdg) if os.path.isabs(xdg) else home / ".config") / "Code" / "User"
 
 
 def collect(home: Path, project: Path | None) -> list[Item]:
