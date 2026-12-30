@@ -134,6 +134,8 @@ def _split(command: str) -> list[str]:
 
 
 def _lex(line: str) -> list[str]:
+    if len(line) > 20_000:  # nobody's command; shlex would take minutes
+        return line.split()
     lexer = shlex.shlex(line, posix=os.name != "nt", punctuation_chars=";&|<>()")
     lexer.whitespace_split, lexer.commenters = True, ""
     try:

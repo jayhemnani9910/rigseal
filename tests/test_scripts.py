@@ -361,3 +361,13 @@ def test_a_clone_agrees_when_a_config_holds_this_machines_path(env, tmp_path):
         subprocess.run([*git, *args], check=True, capture_output=True)
     r = cli((home, tmp_path / "clone"), "check", "--repo")
     assert r.exit_code == 0, r.output
+
+
+def test_a_giant_command_line_does_not_stall_the_check(env):
+    import time
+
+    write(env[1] / "hooks/x.js", "x")
+    servers(env, a={"command": "sh", "args": ["-c", "${x{}" * 200_000 + " ./hooks/x.js"]})
+    start = time.monotonic()
+    assert scripts(env) == {"claude-code/project/hooks/x.js"}
+    assert time.monotonic() - start < 5
