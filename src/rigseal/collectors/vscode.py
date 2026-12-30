@@ -77,7 +77,7 @@ def collect(home: Path, project: Path | None) -> list[Item]:
 
 def _plugins(market: Path) -> list[Item]:
     """installed-plugins/<marketplace>/<plugin>/, or _direct/<source>/. A folder with files of its own is a plugin itself."""
-    if any((market / m).is_file() for m in PLUGIN_MANIFESTS) or any(p.is_file() and not p.name.startswith(".") for p in common.children(market)):
+    if any((market / m).is_file() for m in PLUGIN_MANIFESTS + PLUGIN_SERVERS) or any(p.is_file() and not p.name.startswith(".") for p in common.children(market)):
         return [common.skill_item(COPILOT, market, "plugin", "plugin")]
     items = common.skill_dirs(COPILOT, market, "plugin", kind="plugin")
     for item in items:

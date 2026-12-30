@@ -210,7 +210,7 @@ def test_a_form_test_is_no_password_archive():
 
 @pytest.mark.parametrize(
     ("url", "hit"),
-    [("https://abc123.ngrok.io/hook", False), ("https://x-y.trycloudflare.com", False), ("https://abc123.ngrok.io/setup.sh", True), ("https://x-y.trycloudflare.com/a/install.ps1", True), ("https://abc.ngrok-free.app/tool.zip", True)],
+    [("https://abc123.ngrok.io/hook", False), ("https://x-y.trycloudflare.com", False), ("https://abc123.ngrok.io/setup.sh", True), ("https://abc.ngrok.io:8080/setup.sh", True), ("https://x-y.trycloudflare.com/a/install.ps1", True), ("https://abc.ngrok-free.app/tool.zip", True)],
 )
 def test_a_tunnel_address_is_only_a_download_with_a_file(tmp_path, url, hit):
     """Webhook tutorials name tunnels all the time."""
