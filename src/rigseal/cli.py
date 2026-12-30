@@ -444,7 +444,9 @@ def _without_key(ctx: Ctx) -> str:
     signers = lk.rigseal_dir(ctx.home) / "allowed_signers"
     if not signers.exists():
         return "To go on without signing, pass --no-sign."
-    return f"Unlock the key, or load it with `ssh-add`, and run it again. To stop signing for good, delete {signers} and pass --no-sign --allow-unsigned."
+    # With a machine lock there, the list goes last: without it a signed lock counts for nothing, nor do its approvals.
+    stop = "run `rigseal approve --no-sign --allow-unsigned` and do what it says" if ctx.machine else f"delete {signers} and pass --no-sign"
+    return f"Unlock the key, or load it with `ssh-add`, and run it again. To stop signing for good, {stop}."
 
 
 def _own_signer(ctx: Ctx, key: Path | None, no_sign: bool) -> str | None:

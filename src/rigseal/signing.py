@@ -89,7 +89,10 @@ def listed_as(signers: Path, key: Path, who: str) -> str:
         return who
     if any(who in line[0].split(",") for line in lines):
         return who
-    public = public_key(key).split()[1:2]
+    try:
+        public = public_key(key).split()[1:2]
+    except SignError:  # ssh-agent may still sign with it
+        return who
     names = [name for line in lines if public and public[0] in line for name in line[0].split(",") if not any(ch in name for ch in '*?!"')]
     return names[0] if names else who
 

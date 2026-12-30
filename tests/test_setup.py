@@ -483,7 +483,7 @@ def test_a_missing_signing_key_says_which_options_go_on_without_it(env, tmp_path
     assert cli(env, "setup").exit_code == 0
     key.unlink(), key.with_name("k.pub").unlink()
     write(home / ".claude/skills/new/SKILL.md", "x")
-    for args, advice in (((), "--no-sign --allow-unsigned."), (("--allow-unsigned",), "--no-sign --allow-unsigned."), (("--no-sign",), "--no-sign --allow-unsigned")):
+    for args, advice in (((), "approve --no-sign --allow-unsigned`"), (("--allow-unsigned",), "approve --no-sign --allow-unsigned`"), (("--no-sign",), "--no-sign --allow-unsigned")):
         r = cli(env, "approve", "-y", *args)
         assert r.exit_code == 2 and advice in " ".join(r.output.split()), (args, r.output)
     assert cli(env, "approve", "-y", "--no-sign", "--allow-unsigned").exit_code == 0
