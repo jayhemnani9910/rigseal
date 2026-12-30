@@ -556,6 +556,8 @@ def setup(
         raise _fail(f"{bad}. Point RIGSEAL_DIR at an absolute folder outside the project.")
     if shutil.which("rigseal") is None:  # the hooks call `rigseal` by name; without it the MCP gate would silently not run
         raise _fail("`rigseal` is not on your PATH, so the hooks could not run. Install it with `uv tool install`, see the README.")
+    if hook_config.throwaway(shutil.which("rigseal")):
+        raise _fail("this rigseal runs from a cache (uvx does that). Once the cache is cleaned, the hooks would fail and block every MCP call. Install it with `uv tool install`, see the README, then run `rigseal setup`.")
     ctx = _load_to_write(home, project)
     try:
         todo = [(t, events) for t in hook_config.targets(ctx.home) if (events := hook_config.missing(t))]
@@ -686,7 +688,7 @@ def approve(
     key: KeyOpt = None,
     no_sign: NoSignOpt = False,
     allow_unsigned: AllowUnsignedOpt = False,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Don't ask; approve what is listed.")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Don't ask; approve all that `rigseal diff` shows, or the items named.")] = False,
     home: HomeOpt = Path.home(),
 ) -> None:
     """Accept the current state into the locks. Shows what you are approving and asks first."""
