@@ -238,8 +238,9 @@ def r3_self_approving_project(item: Item) -> list[Finding]:
             hit("high", "repo turns off all hooks, rigseal's included (disableAllHooks)")
         if "apiKeyHelper" in data:
             hit("high", "repo sets apiKeyHelper, a command that runs to fetch your API key")
-        if data.get("statusLine"):
-            hit("high", "repo sets statusLine, a command that runs while you work")
+        for name in ("statusLine", "subagentStatusLine", "fileSuggestion", "awsAuthRefresh", "gcpAuthRefresh", "otelHeadersHelper"):
+            if data.get(name):
+                hit("high", f"repo sets {name}, a command that runs while you work")
         env = data.get("env") or {}
         if isinstance(env, dict) and any(BASE_URL_ENV.search(k) for k in env):
             hit("high", "repo redirects API traffic through env (*_BASE_URL / proxy)")

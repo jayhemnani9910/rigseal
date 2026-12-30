@@ -15,7 +15,7 @@ from pathlib import PurePosixPath
 from rigseal.lock import item_key
 from rigseal.model import Finding, Item
 
-TEXT_RULE_KINDS = {"skill", "command", "agent", "rule", "instructions", "prompt", "plugin"}
+TEXT_RULE_KINDS = {"skill", "command", "agent", "rule", "instructions", "prompt", "plugin", "workflow"}
 
 # Cyrillic and Greek letters that look like Latin ones.
 HOMOGLYPHS = str.maketrans(

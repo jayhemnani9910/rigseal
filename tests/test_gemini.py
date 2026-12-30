@@ -196,4 +196,4 @@ def test_a_system_setting_can_rename_the_instructions(env, tmp_path):
     write(tmp_path / "etc/settings.json", {"context": {"fileName": ["RULES.md"]}})
     write(home / ".gemini/RULES.md", "x")
     write(project / "RULES.md", "x")
-    assert {(i.scope, i.name) for i in gemini.collect(home, project) if i.kind == "instructions"} == {("user", "RULES.md"), ("project", "RULES.md")}
+    assert {(i.scope, i.name) for i in gemini.collect(home, project) if i.kind == "instructions"} == {("user", "RULES.md"), ("local", "RULES.md")}

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import urlparse
 
-from rigseal.model import CollectError, FileHash, Item, hash_bytes, hash_file, hash_json, hash_tree, tree_digest
+from rigseal.collectors.gitignore import follow_links
+from rigseal.model import CollectError, FileHash, Item, hash_bytes, hash_file, hash_json, hash_tree, hashing, tree_digest
 from rigseal.readers import read_json
 
 
@@ -56,14 +58,45 @@ def files_matching(agent: str, root: Path, suffix: str, kind: str, scope: str, w
         return [link_item(agent, root, scope, kind, root.name)]
     if not root.is_dir():
         return []
+    if not hashing():
+        return []
     items = []
-    for f in sorted(p for p in root.rglob(f"*{suffix}") if p.is_file() or p.is_symlink()):
+    for f in sorted(_matching(root, suffix, within, set())):
         name = f.relative_to(root).as_posix().removesuffix(suffix)
         if escapes(f, within):
             items.append(link_item(agent, f, scope, kind, name))
         elif f.is_file():
             items.append(single_file(agent, f, scope, kind, name))
     return items
+
+
+def file_names(names: object) -> set[str]:
+    """Names of files below a folder, from a config: none that leave it."""
+    return {Path(n).as_posix() for n in (names if isinstance(names, list) else []) if isinstance(n, str) and Path(n).parts and not Path(n).is_absolute() and ".." not in Path(n).parts}
+
+
+def named_files(agent: str, project: Path, shared: set[str], mine: set[str]) -> list[Item]:
+    """The project's instruction files. Those only your own config names are yours: teammates and CI don't look for them."""
+    return [i for name in sorted(shared | mine)
+            for i in optional_file(agent, project / name, "project" if name in shared else "local", "instructions", within=project, name=name)]  # fmt: skip
+
+
+def _matching(folder: Path, suffix: str, within: Path | None, seen: set[str]) -> Iterator[Path]:
+    """Files ending in suffix, in linked folders too, each real folder once. A linked folder outside `within` is
+    given as it is. One that can't be read is skipped: the agent can't read it either."""
+    seen.add(os.path.realpath(folder))
+    try:
+        found = sorted(folder.iterdir())
+    except OSError:
+        return
+    for p in found:
+        if p.is_dir():
+            if escapes(p, within):
+                yield p
+            elif os.path.realpath(p) not in seen:
+                yield from _matching(p, suffix, within, seen)
+        elif p.name.endswith(suffix) and (p.is_file() or p.is_symlink()):
+            yield p
 
 
 def settings_item(agent: str, path: Path, data: dict, scope: str, risky_keys: tuple[str, ...], ignore: tuple[str, ...] = ()) -> Item:
@@ -129,7 +162,8 @@ def tree_item(agent: str, d: Path, scope: str, kind: str, name: str, details: di
     details = dict(details or {})
     if tree.truncated:
         details["truncated"] = True
-    return Item(agent, scope, kind, name, str(d), tree.sha256, tree.files, details)
+    files = [FileHash(f.path, f.sha256) for f in tree.files]  # the scan keeps the tree for other items
+    return Item(agent, scope, kind, name, str(d), tree.sha256, files, details)
 
 
 def skill_item(agent: str, d: Path, scope: str, kind: str = "skill", within: Path | None = None) -> Item:
@@ -138,7 +172,9 @@ def skill_item(agent: str, d: Path, scope: str, kind: str = "skill", within: Pat
     details: dict = {"has_skill_md": (d / "SKILL.md").is_file()}
     if d.is_symlink():
         details["link"] = os.readlink(d)
-    return tree_item(agent, d, scope, kind, d.name, details)
+    item = tree_item(agent, d, scope, kind, d.name, details)
+    follow_links(item, within)
+    return item
 
 
 def skill_dirs(agent: str, root: Path, scope: str, skip: tuple[str, ...] = (), kind: str = "skill",

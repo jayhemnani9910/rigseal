@@ -19,7 +19,10 @@ from rigseal.model import Item
 
 SUFFIXES = SHELL_SUFFIXES | CODE_SUFFIXES
 COMMAND_KEYS = {"command", "bash", "powershell", "windows", "linux", "osx", "exec", "args"}  # in hooks, over all agents
-HELPERS = ("statusLine", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper", "notify")
+HELPERS = (
+    "statusLine", "subagentStatusLine", "fileSuggestion", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh",
+    "otelHeadersHelper", "notify",
+)  # fmt: skip
 PROJECT_VARS = re.compile(
     r"\$\(git rev-parse --show-toplevel[^()]*\)|\$\{workspaceFolder\}|\$(PWD|(CLAUDE|GEMINI|CURSOR)_PROJECT_DIR)\b"
     r"|\$\{(PWD|(CLAUDE|GEMINI|CURSOR)_PROJECT_DIR)(:-[^{}]*)?\}"
@@ -68,6 +71,8 @@ def _commands(item: Item, root: Path, home: Path, project: Path | None) -> Itera
         base = Path(item.path).parent if item.scope == "user" else root
         commands = [[c] for c in _strings(raw.get("hooks"), False)]
         commands += [list(_strings(raw.get(k), not isinstance(raw.get(k), dict))) for k in HELPERS]
+        if isinstance(tools := raw.get("tools"), dict):  # Gemini CLI
+            commands += [list(_strings(tools.get(k), True)) for k in ("discoveryCommand", "callCommand")]
     for command in commands:
         yield list(dict.fromkeys(w for part in command for w in (part, *_split(part)))), base
 
