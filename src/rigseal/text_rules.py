@@ -32,8 +32,10 @@ def fold(text: str) -> str:
 
 
 def mixed_word(text: str) -> bool:
-    """A run of letters that holds both a Latin and a Cyrillic one. Each run is read once, however long it is."""
-    return any(LATIN.search(w) and CYRILLIC.search(w) for w in LETTER_RUN.findall(text) if not w.isascii())
+    """A run of letters that holds both a Latin and a Cyrillic one, and could pass for Latin: a Cyrillic letter that
+    looks like none is how Russian writes about an API or a PR. Each run is read once, however long it is."""
+    mixed = (w for w in LETTER_RUN.findall(text) if not w.isascii() and LATIN.search(w) and CYRILLIC.search(w))
+    return any(not any(c.isalpha() for c in CYRILLIC.findall(w.translate(HOMOGLYPHS))) for w in mixed)
 
 
 def followed_by(first: str, then: str, between: str = r"[^\n]") -> str:
@@ -46,7 +48,8 @@ def followed_by(first: str, then: str, between: str = r"[^\n]") -> str:
 DOWNLOAD_URL = re.compile(
     followed_by(r"https?://", r"\.(zip|exe|dmg|pkg|msi|7z|rar|appimage|scr)\b|/releases/download/", r"[^\s)\]>'\"]") + "|"
     r"https?://(www\.)?(glot\.io|pastebin\.com|paste\.ee|hastebin\.com|transfer\.sh|bit\.ly|tinyurl\.com)|"
-    r"https?://[\w-]+\.(ngrok|trycloudflare)[\w.:/-]*\.(sh|bash|ps1|bat|cmd|py|js)\b|"  # webhook tutorials name bare tunnels all the time
+    # Webhook tutorials name bare tunnels all the time.
+    + followed_by(r"https?://[\w-]+\.(ngrok|trycloudflare)", r"\.(sh|bash|ps1|bat|cmd|py|js)\b", r"[\w.:/-]") + "|"
     r"https?://(?!127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d{1,3}(\.\d{1,3}){3}",  # not this machine or network
     re.I,
 )

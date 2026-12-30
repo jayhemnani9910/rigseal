@@ -31,6 +31,8 @@
 - Codex: the servers of plugins in the newer format (`plugin.json` with `mcp.json`) are checked; a changed one got through. A plugin update shows the files that changed, not a new server and a whole new plugin. Codex plugins show up as changed once.
 - Copilot CLI: each installed plugin is an item of its own, not one per marketplace. They show up as new once, and the marketplaces as removed.
 - Servers in a project's `.mcp.json` without the `mcpServers` wrapper, which VS Code accepts, are checked. So are those of Codex plugins with only Cursor's manifest. Picking a model in Devin, or an advisor model in Claude Code, is no drift.
+- Claude Code: a plugin update that changes none of its files is no drift.
+- R13 leaves Russian words with a Latin part alone, unless every Cyrillic letter in them looks like a Latin one.
 - `watch` goes on when one agent's config is broken, and no longer calls a change approved when the machine lock is gone. `approve` warns before it asks, not after, when other projects' approvals would be lost.
 - `scan` says so when the folder holds nothing an agent loads. A tunnel address (ngrok) in a tutorial is no longer HIGH.
 - A running Claude Code no longer makes its installed plugins look changed.
@@ -56,7 +58,7 @@
 - A merge conflict in `rigseal.lock` gets a message that says what to do.
 - `setup` accepts the hooks it adds itself, so there is no second approve.
 - `approve` no longer asks for a signing key when only the machine lock changes and the signed lock is the repo's.
-- Upgrading rigseal no longer makes the hooks report or deny items whose files did not change. Drift is the file hash plus the facts it doesn't cover (a link target, enabled, version).
+- Upgrading rigseal no longer makes the hooks report or deny items whose files did not change. Drift is the file hash plus the facts it doesn't cover (a link target, enabled).
 - `check` fails when a lock describes an item wrongly: right hash, but made-up or outdated capabilities, details or file list (`outdated`). A pull request could use that to look harmless. `rigseal approve` writes the entry again.
 
 ## 0.2.0 (2026-12-14)

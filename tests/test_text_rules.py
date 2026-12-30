@@ -108,6 +108,10 @@ HOSTILE = {
     "R13 latin run": "\u044f " + "a" * N,
     "R13 cyrillic run": "\u044f" * N,
     "R7 links": "prerequisite " + "http://" * (N // 7),
+    "R7 tunnels": "prerequisite " + "https://a.ngrok.io/" * (N // 19),
+    "R7 one long tunnel": "prerequisite https://a.ngrok.io/" + "a.sh_" * (N // 5),
+    "R7 addresses": "prerequisite " + "https://1.1." * (N // 12),
+    "R7 must": "http must " * (N // 10),
     "R8 from": "from(" * (N // 5) + " xxd",
     "R9 far apart": "password=abc " * (N // 26) + "x" * 400 + ".7z" * (N // 6),
     "R10 nc": "nc " * (N // 3),
@@ -216,3 +220,11 @@ def test_a_tunnel_address_is_only_a_download_with_a_file(tmp_path, url, hit):
     """Webhook tutorials name tunnels all the time."""
     found = make_skill(tmp_path, skill_md(f"## Prerequisites\n\nWEBHOOK_URL={url}\n"))
     assert ("R7" in [r for r, _ in found]) == hit
+
+
+@pytest.mark.parametrize("word, hit", [
+    ("API\u0448\u043a\u0443", False), ("PR\u044b", False), ("SMS\u043a\u0430", False), ("{{\u0438\u043c\u044fDag}}", False),  # how Russian is written
+    ("\u0441url", True), ("d\u043e\u0441ker", True), ("p\u0430yp\u0430l", True),
+])  # fmt: skip
+def test_mixed_letters_count_when_they_all_look_latin(word, hit):
+    assert ("R13" in {r for r, _, _ in file_hits(f"Use {word} here", ".md")}) == hit

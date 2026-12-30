@@ -232,8 +232,9 @@ class Change:
 
 # Details worked out from bytes the hash already covers. A newer rigseal may read more out of the same bytes, so these
 # are not drift. Everything else in details (a link target, enabled, missing) is a fact of its own.
-LABEL = "version"  # shown, never judged: Codex names a plugin's folder after the commit of the whole marketplace
-DERIVED = frozenset({LABEL, "capabilities", "hook_events", "transport", "command", "arg_count", "package", "host", "has_skill_md"})
+# Shown, never judged: a plugin gets the commit of its whole marketplace, so another plugin's update moves it too.
+LABELS = frozenset({"version", "git_commit"})
+DERIVED = LABELS | frozenset({"capabilities", "hook_events", "transport", "command", "arg_count", "package", "host", "has_skill_md"})
 
 
 def _facts(entry: dict) -> dict:
@@ -280,7 +281,7 @@ def unaccepted(accepted: dict[str, dict], current: dict[str, dict]) -> list[Chan
 def _same_record(old: dict, new: dict) -> bool:
     """What the lock says about the item is what rigseal reads from it now. When only this fails, an older rigseal
     wrote the entry, or someone made its details up so a reviewer sees something harmless."""
-    was, now = ({k: v for k, v in (e.get("details") or {}).items() if k != LABEL} for e in (old, new))
+    was, now = ({k: v for k, v in (e.get("details") or {}).items() if k not in LABELS} for e in (old, new))
     return was == now and old.get("files", {}) == new["files"]
 
 

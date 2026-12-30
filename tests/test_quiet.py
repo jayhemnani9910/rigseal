@@ -126,3 +126,23 @@ def test_picking_a_model_in_devin(env):
     assert cli(env, "check").exit_code == 0
     write(config, {"agent": {"model": "b"}, "permission_mode": "dangerous"})
     assert cli(env, "check").exit_code == 1
+
+
+def test_a_claude_plugin_update_that_changes_no_file(env):
+    """Claude Code notes the commit of the whole marketplace: another plugin's update moves it too."""
+    home, _ = env
+
+    def install(version: str, text: str) -> None:
+        folder = home / ".claude/plugins/cache/mk/pl" / version
+        write(folder / "skills/s/SKILL.md", text)
+        entry = {"scope": "user", "installPath": str(folder), "version": version, "gitCommitSha": version * 3}
+        write(home / ".claude/plugins/installed_plugins.json", {"version": 2, "plugins": {"pl@mk": [entry]}})
+
+    install("aaa", "x")
+    cli(env, "init", "--no-sign")
+    install("bbb", "x")
+    r = cli(env, "check")
+    assert r.exit_code == 0, r.output
+    install("ccc", "y")
+    r = cli(env, "check")
+    assert r.exit_code == 1 and "SKILL.md" in cli(env, "diff", "--files").output
