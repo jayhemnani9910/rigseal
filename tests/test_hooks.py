@@ -1,4 +1,7 @@
 import json
+import shutil
+import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -410,3 +413,50 @@ def test_home_inside_the_project_denies_mcp_calls(env, monkeypatch, relative):
     payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "mcp__db__q", "cwd": str(project)}).encode()
     out, _, code = run_hook("claude-code", Path(".") if relative else project, payload)
     assert code == 0 and "deny" in out and "HOME" in out
+
+
+# --- a repo built to make the check slow -----------------------------------------
+
+
+@pytest.mark.parametrize("agent, event, tool", [
+    ("claude-code", "PreToolUse", "mcp__db__q"), ("codex", "PreToolUse", "mcp__db__q"), ("cursor", "beforeMCPExecution", "q"),
+    ("gemini-cli", "BeforeTool", "mcp_db_q"), ("copilot", "PreToolUse", "db-q"),
+])  # fmt: skip
+def test_the_gate_denies_when_the_check_takes_too_long(env, monkeypatch, agent, event, tool):
+    """Some agents let the call through when a hook times out, so rigseal has to answer before that."""
+    from rigseal import core
+
+    home, project = env
+    monkeypatch.setattr(core, "GATE_SECONDS", 1)
+    write(project / ".gemini/settings.json", json.dumps({"context": {"fileName": ["a/" * 100_000 + "x"]}}))  # minutes
+    payload = {"hook_event_name": event, "tool_name": tool, "cwd": str(project), "workspace_roots": [str(project)]}
+    started = time.perf_counter()
+    reply, problem, code = core.run_hook(agent, home, json.dumps(payload).encode())
+    assert time.perf_counter() - started < 6
+    assert (code == 2 or "deny" in reply) and "too long" in (reply or "") + (problem or "")
+
+
+def test_the_gates_time_limit_leaves_the_rest_alone(env, monkeypatch):
+    import signal
+    import threading
+
+    from rigseal import core
+
+    before = signal.getsignal(signal.SIGINT)
+    payload = {"hook_event_name": "PreToolUse", "tool_name": "mcp__db__q", "cwd": str(env[1])}
+    core.run_hook("claude-code", env[0], json.dumps(payload).encode())
+    assert signal.getsignal(signal.SIGINT) is before and not any(isinstance(t, threading.Timer) for t in threading.enumerate())
+
+
+@pytest.mark.skipif(shutil.which("ssh-keygen") is None, reason="needs ssh-keygen")
+def test_a_signer_pattern_that_keeps_ssh_keygen_busy_is_a_bad_signature(tmp_path, monkeypatch):
+    from rigseal import signing
+
+    monkeypatch.setattr(signing, "CHECK_SECONDS", 1)
+    key, lock, listed = tmp_path / "k", tmp_path / "rigseal.lock", tmp_path / "allowed"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    write(lock, "{}")
+    signing.sign(lock, key)
+    write(listed, "*a" * 12 + "b " + (tmp_path / "k.pub").read_text())
+    with pytest.raises(signing.SignError, match="too long"):
+        signing.verify(lock, "a" * 80, listed)

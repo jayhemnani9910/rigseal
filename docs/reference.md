@@ -9,7 +9,7 @@ rigseal status              # summary: items, drift, findings, hooks (--all list
 rigseal setup               # hooks + locks, in one step
 rigseal setup --remove      # take the hooks out (locks are kept)
 rigseal init                # only the locks: ~/.rigseal/machine.lock, and rigseal.lock in the repo
-rigseal diff                # what changed since you approved
+rigseal diff                # what changed since you approved (exit 2 if an agent's config can't be read)
 rigseal approve [KEY...]    # show changes and ask, then accept them (all, or just these keys; `db` works when only one item has that name)
 rigseal check               # exit 0 clean, 1 drift or bad signature, 2 error
 rigseal check --repo --require-signature   # in CI: repo lock only, must be signed
@@ -27,7 +27,7 @@ Commands look at the repo around the folder you are in (the nearest `.git` or `r
 
 `rigseal hook claude-code`, `cursor`, `codex`, `gemini-cli` and `copilot` run as agent hooks. A drifted MCP server (added, changed or removed since approve) gets its tool calls denied, and so does every MCP call if that agent's own config or a lock can't be read. A lock that fails its signature approves nothing. Other drift is reported. Without a machine lock (`setup` never ran, or the lock was deleted), session start says rigseal is not set up and every MCP call is denied, with a message that points to `rigseal setup` and `rigseal setup --remove`.
 
-The check before an MCP call reads config files only, so it takes a fraction of a second however large your skills and plugins are. Session start runs the full check. Hook input that can't be read is answered with exit code 2, which blocks (empty input is taken as you running it by hand). A machine lock folder that is relative or inside the project (through `RIGSEAL_DIR` or `HOME`) denies every MCP call before any lock is read: a repo can set env for hooks, and must not pick the lock it is checked against. `setup` refuses such a folder.
+The check before an MCP call reads config files only, so it takes a fraction of a second however large your skills and plugins are. After 20 seconds it gives up and denies the call; keep the hook's own timeout above that. Session start runs the full check. Hook input that can't be read is answered with exit code 2, which blocks (empty input is taken as you running it by hand). A machine lock folder that is relative or inside the project (through `RIGSEAL_DIR` or `HOME`) denies every MCP call before any lock is read: a repo can set env for hooks, and must not pick the lock it is checked against. `setup` refuses such a folder.
 
 `rigseal setup` adds these for you, with the full path to `rigseal` when it isn't in a folder every program looks in (an app started from the macOS Dock doesn't see `~/.local/bin`; on Windows always the bare name). To add them by hand instead, for Claude Code, in `~/.claude/settings.json`:
 

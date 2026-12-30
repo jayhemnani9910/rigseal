@@ -309,13 +309,15 @@ def diff(
     findings = change_findings(ctx, found)
     if as_json:
         typer.echo(json.dumps([{**c.to_dict(), **_findings_json(findings, c.key)} for c in found], indent=2))
-        return
-    for p in problems:
-        out.print(f"[red]signature:[/red] {safe(p)}")
-    if found:
-        print_changes(found, findings, all_files)
     else:
-        out.print("no other drift" if ctx.unreadable else "no drift")
+        for p in problems:
+            out.print(f"[red]signature:[/red] {safe(p)}")
+        if found:
+            print_changes(found, findings, all_files)
+        else:
+            out.print("no other drift" if ctx.unreadable else "no drift")
+    if ctx.unreadable:
+        raise typer.Exit(2)
 
 
 def _findings_json(findings: dict[str, list[Finding]], key: str) -> dict:
@@ -801,11 +803,13 @@ def scan(
         typer.echo(json.dumps([f.to_dict() for f in findings], indent=2))
     else:
         shown = [f for f in findings if show_all or fail_on == "low" or f.severity != "low"]
-        for key in dict.fromkeys(f.key for f in shown):
+        grouped: dict[str, list[Finding]] = {}
+        for f in shown:
+            grouped.setdefault(f.key, []).append(f)
+        for key, of_key in grouped.items():
             out.print(safe(key))
-            for f in shown:
-                if f.key == key:
-                    out.print(f"    {finding_line(f)}")
+            for f in of_key:
+                out.print(f"    {finding_line(f)}")
         counts = {s: sum(f.severity == s for f in findings) for s in rules.SEVERITIES}
         hidden = " (low hidden, --all shows them)" if len(shown) < len(findings) else ""
         out.print(", ".join(f"{n} {s}" for s, n in counts.items()) + hidden if findings else "no findings")

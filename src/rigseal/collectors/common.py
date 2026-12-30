@@ -146,9 +146,11 @@ def _package(command: str, args: object) -> str | None:
         return None
     rest, python = [str(a) for a in args], ("-p", "--python") if runner == "uvx" else ()
     flags, listed = ("-p", "--package"), False
-    while rest and rest[0] in ("-y", "--yes", "-q", "--quiet", "--from", *flags, *python):
-        listed = rest[0] in flags and rest[0] not in python  # then more can follow; after a bare name, flags are the server's own
-        del rest[: 2 if rest[0] in python else 1]
+    known, i = ("-y", "--yes", "-q", "--quiet", "--from", *flags, *python), 0
+    while i < len(rest) and rest[i] in known:
+        listed = rest[i] in flags and rest[i] not in python  # then more can follow; after a bare name, flags are the server's own
+        i += 2 if rest[i] in python else 1
+    rest = rest[i:]
     return rest[0] if rest and PACKAGE.fullmatch(rest[0]) and not (listed and rest[1:2] and rest[1] in flags) else None
 
 

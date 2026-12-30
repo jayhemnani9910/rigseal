@@ -268,6 +268,8 @@ STALLING = {
     "comments": (".mcp.json", '{"a":1,' + "/* " * N),
     "commas": (".mcp.json", '{"a":1' + ", " * N),
     "a long name": (".mcp.json", json.dumps({"mcpServers": {"1" * N: {"command": "x"}}})),
+    "env in one string": (".mcp.json", json.dumps({"mcpServers": {"a": {"command": "env " * 60_000 + "x"}}})),
+    "many flags": (".mcp.json", json.dumps({"mcpServers": {"a": {"command": "npx", "args": ["-y"] * 190_000}}})),
     "a long command": (".mcp.json", json.dumps({"mcpServers": {"a": {"command": "/x-1.2" * N}}})),
     "inputs": (".vscode/mcp.json", json.dumps({
         "inputs": [{"id": str(i), "type": "command", "command": "x"} for i in range(1500)],
@@ -334,3 +336,10 @@ def test_a_variable_set_in_front_of_a_command_is_shown_by_name_only():
     assert details["command"] == "TOKEN= ..."
     details = common.mcp_item("cursor", "a", {"command": "$env:TOKEN='s3cret'; npx foo"}, "user", Path("x")).details
     assert details["command"] == "$env:TOKEN= ..."
+
+
+def test_diff_says_by_its_exit_code_that_an_agent_was_left_out(env):
+    cli(env, "init", "--no-sign")
+    assert cli(env, "diff").exit_code == 0
+    write(env[1] / ".cursor/mcp.json", "{")
+    assert cli(env, "diff").exit_code == cli(env, "diff", "--json").exit_code == 2

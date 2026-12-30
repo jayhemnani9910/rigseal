@@ -35,7 +35,7 @@
 - Servers in a project's `.mcp.json` without the `mcpServers` wrapper, which VS Code accepts, are checked. So are those of Codex plugins with only Cursor's manifest. Picking a model in Devin, or an advisor model in Claude Code, is no drift.
 - Claude Code: a plugin update that changes none of its files is no drift.
 - Windows: servers added with `claude mcp add` are found, a signed lock written there holds on Linux and in CI, text is read as UTF-8, link targets are written the same everywhere, and a repo can't make rigseal open a file on another server (`\\host\share`). Tested by playing Windows on Linux only.
-- A small broken or odd config file in a repo can no longer keep rigseal busy for minutes. The host and command shown never hold part of a password.
+- The check before an MCP call stops after 20 seconds and denies the call, before the agent's own time limit passes. Odd config files in a repo that kept rigseal busy for minutes are read quickly, or refused. The host and command shown never hold part of a password.
 - `approve` and `init --force` no longer drop entries they can't compare: when a lock would be written anew and one agent's config can't be read, or files are left out by a sparse checkout, they stop and name them. An unsigned lock never replaces a signed one in a repo that lists its signers.
 - `setup` says when your own settings keep its hooks off. The git commands in messages work from a subfolder and in a sparse checkout.
 - When the signing key is missing, the error names the options that go on without it. `rigseal init` in a clone with a lock points to `setup`.
