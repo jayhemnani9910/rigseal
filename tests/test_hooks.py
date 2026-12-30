@@ -474,3 +474,25 @@ def test_a_signer_pattern_that_keeps_ssh_keygen_busy_is_a_bad_signature(tmp_path
     write(listed, "*a" * 12 + "b " + (tmp_path / "k.pub").read_text())
     with pytest.raises(signing.SignError, match="too long"):
         signing.verify(lock, "a" * 80, listed)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a FIFO")
+def test_a_folder_that_makes_git_hang_does_not_hold_up_the_gate(env, monkeypatch, tmp_path):
+    """A clone can carry a folder that is a bare repo itself, with a config that includes a file git never gets to the end of."""
+    import os
+
+    from rigseal import core, signing
+
+    monkeypatch.setattr(signing, "CHECK_SECONDS", 1)
+    home, project = env
+    os.mkfifo(tmp_path / "endless")
+    bare = project / "sub"
+    for d in ("objects", "refs"):
+        (bare / d).mkdir(parents=True)
+    write(bare / "HEAD", "ref: refs/heads/main\n")
+    write(bare / "config", f"[include]\n\tpath = {tmp_path / 'endless'}\n")
+    write(bare / "rigseal.lock", (project / "rigseal.lock").read_text())
+    started = time.perf_counter()
+    assert signing._git_config("user.email", bare) is None  # it does hang, and is stopped
+    core.run_hook("gemini-cli", home, json.dumps({"hook_event_name": "BeforeTool", "tool_name": "mcp_db_q", "cwd": str(bare)}).encode())
+    assert time.perf_counter() - started < 15
