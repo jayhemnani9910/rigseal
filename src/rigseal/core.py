@@ -134,7 +134,9 @@ def load_ctx(home: Path, project: Path | None, errors: dict[str, str] | None = N
         if absent and is_sparse(proj):
             ctx.left_out = absent
         if files and not (proj / SIGNERS).exists() and tracked(proj, SIGNERS):
-            ctx.no_signers = f"{SIGNERS} is in the repo but not on this disk, so who signed can't be checked. In a sparse checkout: `git sparse-checkout add .rigseal`. To give it up: `git rm {SIGNERS}`"
+            git, sparse = lk.git_in(proj), is_sparse(proj)
+            back = f"In a sparse checkout: `{git} sparse-checkout add .rigseal`" if sparse else f"To get it back: `{git} restore {SIGNERS}`"
+            ctx.no_signers = f"{SIGNERS} is in the repo but not on this disk, so who signed can't be checked. {back}. To give it up: `{git} rm {'--sparse ' if sparse else ''}{SIGNERS}`"
     return ctx
 
 
@@ -242,7 +244,7 @@ def lock_problems(ctx: Ctx, lock: lk.Lock, require: bool, allowed: Path | None =
     if sig.is_symlink() or (sig.exists() and (not sig.is_file() or sig.stat().st_size > MAX_SIG_BYTES)):
         return [f"{sig} is not a signature file"]
     if sig.exists() and b"<<<<<<< " in sig.read_bytes():
-        return [f"{sig} has merge conflicts. Merge the config files first, then take one whole side of the lock: `git checkout HEAD -- {lock.path.name} {sig.name}`, run `rigseal approve`, and commit both"]
+        return [f"{sig} has merge conflicts. Merge the config files first, then take one whole side of the lock: `{lk.git_in(lock.path.parent)} checkout HEAD -- {lock.path.name} {sig.name}`, run `rigseal approve`, and commit both"]
     if not sig.exists():
         if lock.signed_by:
             return [f"{lock.path} says it is signed by {lock.signed_by} but {lock.sig_path.name} is missing. Commit it too, or run `rigseal approve` with a signing key"]

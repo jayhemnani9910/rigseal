@@ -21,6 +21,7 @@ from rigseal import lock as lk
 from rigseal import hook_config, rules, sarif, signing
 from rigseal import watch as wt
 from rigseal.core import (
+    SIGNERS,
     AGENTS,
     Ctx,
     NotSetUp,
@@ -219,6 +220,16 @@ def _notes(kind: str, d: dict) -> str:
     if kind == "skill" and not d.get("has_skill_md"):
         parts.append("no SKILL.md")
     return "; ".join(parts)
+
+
+def _say_if_off(target: hook_config.Target) -> bool:
+    try:
+        setting = hook_config.turned_off(target)
+    except CollectError:  # that agent's settings can't be read: said already
+        return False
+    if setting:
+        out.print(f"[yellow]warning:[/yellow] {target.agent} runs no hooks: {setting} in your settings turns them off, so nothing is blocked there.")
+    return bool(setting)
 
 
 def _hook_state(target: hook_config.Target) -> str:
@@ -441,6 +452,21 @@ def _drops_other_projects(ctx: Ctx, lock: lk.Lock) -> bool:
     return bool(old and {*old.accepted, *old.projects} - {*lock.accepted, *lock.projects, ctx.repo_key, ctx.project_key})
 
 
+def _refuse_to_lose(ctx: Ctx, todo: list[lk.Lock]) -> None:
+    """A lock that isn't trusted, or that `init --force` replaces, is written from nothing. What it holds of a config that
+    can't be read now, or that isn't on this disk, would be gone unseen."""
+    lost, mine = set(), ctx.project_key
+    for lock in todo:
+        if old := lk.read_lock(lock.path):
+            held = {*old.items, *old.projects.get(mine, {})} - {*lock.items, *lock.projects.get(mine, {})}
+            lost |= {k for k in held if k.split("/", 1)[0] in ctx.unreadable or (lock.path.name == lk.REPO_LOCK_NAME and k in ctx.left_out)}
+    if lost:
+        raise _fail(
+            f"nothing was written: the lock would start from nothing, and what it says about these can't be compared here: {', '.join(sorted(lost))}. "
+            "Fix the config that can't be read, or do this in a full checkout. If only the lock's .sig is missing or wrong, put that back."
+        )
+
+
 def _say_side_effects(ctx: Ctx, lock: lk.Lock, accepted: dict[str, dict], sign: bool) -> None:
     """What writing this lock does besides what you approved. `accepted` is what this machine accepts of the repo once done."""
     old = lk.read_lock(lock.path)
@@ -448,7 +474,7 @@ def _say_side_effects(ctx: Ctx, lock: lk.Lock, accepted: dict[str, dict], sign: 
         out.print("[yellow]warning:[/yellow] this replaces the old machine lock, so what you approved in other projects is gone. Approve it again there.")
     if lock.path.name != lk.REPO_LOCK_NAME:
         return
-    if old and (gone := sorted((set(old.items) - set(lock.items)) & (set(ctx.current.repo) | ctx.left_out))):
+    if old and (gone := sorted((set(old.items) - set(lock.items)) & set(ctx.current.repo))):
         out.print(f"[yellow]warning:[/yellow] the old {lk.REPO_LOCK_NAME} was not trusted. No longer in it until you approve them: {safe(', '.join(gone))}")
     if sign and (waiting := sorted(c.key for c in lk.unaccepted(accepted, lock.items))):
         out.print(f"[yellow]warning:[/yellow] your signature on {lk.REPO_LOCK_NAME} also covers what is in it but not approved here: {safe(', '.join(waiting))}")
@@ -466,7 +492,8 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
         except CollectError as e:
             raise _fail(str(e)) from e
     todo, unsigned, outdated = _approved(ctx, keys, who), [], []
-    if sign_key is None and not allow_unsigned and ctx.repo and ctx.repo.signed_by:
+    listed = bool(ctx.project and (ctx.project / SIGNERS).is_file())  # there an unsigned lock would approve nothing
+    if sign_key is None and (listed or not allow_unsigned) and ctx.repo and ctx.repo.signed_by:
         # The signed lock stays as it is: accept the entries here, and leave what is new in it to someone who signs.
         old, current = ctx.repo.items, ctx.current.repo
         would = next((lock.items for lock in todo if lock.path.name == lk.REPO_LOCK_NAME), old)
@@ -481,10 +508,13 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
         todo += [lock for lock in _to_sign(ctx, everything=bool(key) and everything) if lock.path not in paths]
     signed = [lock for lock in todo if lock.signed_by]
     if sign_key is None and signed and not allow_unsigned:
+        # With --allow-unsigned the repo's lock is written too, so say so before anyone passes it.
+        paths = [str(lock.path) for lock in signed] + ([str(ctx.repo.path)] if unsigned and not listed and ctx.repo else [])
         raise _fail(
-            f"{signed[0].path} is signed; approving without a key would drop the signature. "
+            f"{' and '.join(paths)} {'are' if len(paths) > 1 else 'is'} signed; approving without a key would drop the signature. "
             "Pass --key, or --no-sign --allow-unsigned if that is what you want."
         )
+    _refuse_to_lose(ctx, todo)
     try:
         machine = next((lock for lock in todo if lock.path.name != lk.REPO_LOCK_NAME), ctx.machine)
         for lock in sorted(todo, key=lambda lock: lock.path.name == lk.REPO_LOCK_NAME):  # yours first: a repo can be read-only
@@ -501,12 +531,11 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
     except CollectError as e:
         raise _fail(str(e)) from e
     if todo and sign_key is None and not no_sign and signing.inline_key(ctx.project):
-        out.print("Git signs with a key kept in its config, not a file. To sign with it, save the public key to a file and pass `--key <file>.pub`: ssh-agent does the rest.")
+        out.print("Git signs with a key kept in its config, not a file. To sign with it, save the public key to a file and run `rigseal approve --key <file>.pub`: ssh-agent does the rest.")
     _warn_if_unverifiable(ctx, [lock.path for lock in todo])
     if outdated and not unsigned:
         out.print(f"{lk.REPO_LOCK_NAME} is signed and describes {safe(', '.join(outdated))} in an outdated way. Only someone who signs can write that again: ask them to run `rigseal approve` and commit.")
     if unsigned and ctx.repo and ctx.project:
-        listed = (ctx.project / ".rigseal/allowed_signers").is_file()
         raise _fail(
             f"{lk.REPO_LOCK_NAME} is signed, and writing it without a key would drop the signature. It still needs: {', '.join(unsigned)}. "
             "Until then calls to a new or changed server stay denied. Ask someone who signs to approve and commit, or pass --key" + ("." if listed else ", or --no-sign --allow-unsigned if you want it unsigned.")
@@ -593,6 +622,10 @@ def setup(
         if skipped:
             raise typer.Exit(2)
         out.print("already set up. `rigseal status` shows where things stand.")
+        for target in hook_config.targets(ctx.home):
+            _say_if_off(target)
+        if key and not no_sign:
+            out.print("To sign your locks with that key: `rigseal approve --key <key>`.")
         if waiting := len(drift(ctx)[0]):
             out.print(f"{waiting} change(s) are waiting: look with `rigseal diff`, accept with `rigseal approve`.")
         return
@@ -632,6 +665,8 @@ def setup(
             err.print(f"[red]error:[/red] no hooks for {target.agent}: {safe(e)}")
             todo = [(t, events) for t, events in todo if t is not target]
             failed = True
+            continue
+        if _say_if_off(target):
             continue
         out.print(f"[green]hooks on[/green] for {target.agent}")
         if target.agent == "codex":

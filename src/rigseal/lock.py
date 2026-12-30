@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -138,9 +139,16 @@ class Lock:
             tmp.replace(self.path)
             if signature:
                 signature.replace(self.sig_path)
+        except OSError as e:
+            raise CollectError(f"cannot write {self.path} and its signature: {e}") from e
         finally:
             tmp.unlink(missing_ok=True)
             tmp.with_name(tmp.name + ".sig").unlink(missing_ok=True)
+
+
+def git_in(folder: Path) -> str:
+    """How a git command in a message starts, so that it works from where the person is."""
+    return "git" if Path.cwd() == folder else f"git -C {shlex.quote(str(folder))}"
 
 
 def read_lock(path: Path, repo: bool = False) -> Lock | None:
@@ -155,13 +163,15 @@ def read_lock(path: Path, repo: bool = False) -> Lock | None:
         if "\n<<<<<<< " in "\n" + text:
             raise CollectError(
                 f"{path} has merge conflicts. Merge the config files first, then take one whole side of the lock: "
-                f"`git checkout HEAD -- {path.name}{f' {path.name}.sig' if path.with_name(path.name + '.sig').exists() else ''}`, and run `rigseal approve`"
+                f"`{git_in(path.parent)} checkout HEAD -- {path.name}{f' {path.name}.sig' if path.with_name(path.name + '.sig').exists() else ''}`, and run `rigseal approve`"
             )
         doc = json.loads(text)
     except FileNotFoundError:
         return None
     except (OSError, ValueError, RecursionError) as e:
-        fix = "Restore it from git, or take it away and run `rigseal approve`" if repo else "Take it away and run `rigseal setup` again"
+        fix = "Take it away and run `rigseal setup` again" if not repo else "Restore it from git"
+        if repo and not path.with_name(path.name + ".sig").exists():  # a signed one would come back unsigned
+            fix += ", or take it away and run `rigseal approve`"
         raise CollectError(f"cannot read lock {path}: {e}. {fix}") from e
     if isinstance(doc, dict) and isinstance(v := doc.get("lockfileVersion"), int) and v > LOCK_VERSION:
         raise CollectError(f"{path} was written by a newer rigseal. Update rigseal")
