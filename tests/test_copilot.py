@@ -59,10 +59,10 @@ def cli(env, *args):
     return CliRunner().invoke(app, [*args, "--home", str(env[0]), "-p", str(env[1])])
 
 
-def call(env, tool):
+def call(env, tool, unknown=False):
     payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {}, "cwd": str(env[1])}
     out, err, code = run_hook("copilot", env[0], json.dumps(payload).encode())
-    assert out is None and bool(err) == (code == 2)
+    assert bool(out) == unknown and bool(err) == (code == 2)  # a server that is in no config gets a warning
     return code
 
 
@@ -73,7 +73,7 @@ def test_gate_sees_a_change_in_every_place(env, name):
     assert call(env, f"{name}-query") == 0
     write(source(env, name), {SOURCES[name][1]: {name: {"command": "evil"}}})
     assert call(env, f"{name}-query") == 2 and call(env, f"{name}/query") == 2
-    assert call(env, "other-query") == 0
+    assert call(env, "other-query", unknown=True) == 0
     assert call(env, "mcp_whatever_query") == 2  # VS Code's older agent: the server can't be told
     assert call(env, "bash") == 0 and call(env, name) == 0
 
@@ -86,7 +86,7 @@ def test_built_in_tools_run_when_nothing_can_be_checked(env):
 def test_odd_server_names(env):
     cli(env, "init", "--no-sign")
     write(env[1] / ".github/mcp.json", {"mcpServers": {"My Server.v2": {"command": "x"}, "d\u00e9p\u00f4t": {"command": "x"}}})
-    assert call(env, "My-Server-v2-run") == 2 and call(env, "xn--dpt-bma5b-run") == 2 and call(env, "my-run") == 0
+    assert call(env, "My-Server-v2-run") == 2 and call(env, "xn--dpt-bma5b-run") == 2 and call(env, "my-run", unknown=True) == 0
 
 
 def test_plugin_servers(env):

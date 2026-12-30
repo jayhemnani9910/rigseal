@@ -108,7 +108,7 @@ jobs:
 - Approvals are only as safe as a signing key your agent can't use. See the [threat model](docs/threat-model.md).
 - A repo you clone can bring its own `rigseal.lock`. Its MCP servers stay blocked until you run `rigseal approve` there once. The very first `rigseal setup` on a machine approves the project you run it in (what its `rigseal.lock` lists, or everything if it has none), and lists its MCP servers before it asks.
 - rigseal pins what the config says and the local scripts it names. An edited script is reported, not blocked. It does not hash packages, or every file an agent can load ([what is not read yet](docs/reference.md#not-read-yet)).
-- claude.ai connectors live on your account, not on disk, so rigseal can't see them.
+- claude.ai connectors live on your account, not on disk, so rigseal can't see what they are. A call to one gives a warning; [one setting](docs/reference.md#unknown-servers) denies them.
 
 Rules, manual hook setup, signing and every path it reads: [docs/reference.md](docs/reference.md).
 

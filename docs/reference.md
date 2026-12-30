@@ -191,6 +191,19 @@ Scripts that a command names are tracked too: in MCP servers (`command`, `args`,
 
 Skill folders are hashed file by file, dotfiles included. Symlinked skills are listed under each agent that loads them, with the link target shown. A link inside a skill counts with what it points at, one level deep; in a project only if it stays inside. JSON files with comments (VS Code, Copilot) are read too.
 
+<a id="unknown-servers"></a>**MCP servers rigseal never saw.** Some servers are in no config file: claude.ai connectors, servers built into an agent, those given on the command line or added by an extension. When an agent calls one, the hook lets the call through and warns you, once a day per server. To deny them instead, create `~/.rigseal/settings.json` (in `$RIGSEAL_DIR` if you set it):
+
+```json
+{ "unknown_servers": ["claude.ai Gmail"] }
+```
+
+- A list allows the servers it names and denies every other one rigseal never saw. Adding a name there is how you approve such a server; the message of a denied call shows the name to use.
+- `"deny"` denies them all, `"warn"` is the default.
+- Servers from config files don't belong in the list: `rigseal approve` covers those, and a changed one is denied whatever the list says.
+- A file rigseal can't understand denies every MCP call, so a typo doesn't turn the setting off.
+- It goes by name only: rigseal can't see what such a server runs, or whether it changed.
+- Not covered: skills a server gives Claude Code (`<server>:<skill>`, a plugin's look the same) and tools that list all servers' resources. VS Code's `mcp_...` tools carry a name the server chose itself, so there is no warning for them; with a list or `"deny"`, a tool whose name fits no known server is denied.
+
 <a id="not-read-yet"></a>**Not read yet.** A change in any of these is not seen. Each one is a good first contribution:
 
 - The config of a subfolder you open as the project, until you run `rigseal approve -p <folder>` once: it then has a lock of its own. In CI, add a second step with `working-directory: <folder>`, and if you sign, give the folder its own `.rigseal/allowed_signers`: the one at the top doesn't count there. From then on the config at the repo's top (`.mcp.json`, Codex's `config.toml`) is not checked when you work in that folder, though the agent may still load it.
@@ -216,4 +229,4 @@ uv run python evals/dogfood.py log      # one check, appended to ~/.rigseal/dogf
 uv run python evals/dogfood.py report   # drift events per week, and how many were plugin updates
 ```
 
-claude.ai connectors (Gmail, Drive, ...) are configured on your account, not on disk, so rigseal can't see them.
+claude.ai connectors (Gmail, Drive, ...) are configured on your account, not on disk, so rigseal can't see them: see [MCP servers rigseal never saw](#unknown-servers).
