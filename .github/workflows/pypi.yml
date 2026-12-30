@@ -1,0 +1,47 @@
+name: pypi
+
+# Started by hand only (Actions > pypi > Run workflow, with the release's tag). A GitHub release never waits for it.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Only a release's own tag
+        run: |
+          want="refs/tags/v$(uv version --short)"
+          [ "$GITHUB_REF" = "$want" ] || { echo "::error::Run this from $want, not $GITHUB_REF"; exit 1; }
+      - run: uv sync --locked
+      - run: uv run pytest
+      - run: uv build
+      - name: The built wheel runs
+        run: |
+          got="$(uvx --isolated --from dist/*.whl rigseal --version)"
+          echo "$got"
+          [[ "$got" == *"$(uv version --short)"* ]]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write # PyPI's trusted publishing: no password or token is stored
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@aef6c9b6e301dc803e1bc9133e9ce67ae9b0906b # v1.14.3
