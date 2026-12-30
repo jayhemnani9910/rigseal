@@ -14,7 +14,7 @@ from rigseal.cache import Cache
 from rigseal.model import Item
 from rigseal.text_rules import file_hits
 
-TEXT_KINDS = {"skill", "command", "agent", "rule", "instructions", "prompt", "plugin"}
+TEXT_KINDS = {"skill", "command", "agent", "rule", "instructions", "prompt", "plugin", "script"}
 TEXT_SUFFIXES = {
     ".md", ".mdc", ".txt", ".rules", ".json", ".toml", ".yaml", ".yml",
     ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd",
