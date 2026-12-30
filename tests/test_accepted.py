@@ -1,5 +1,6 @@
 """A repo lock arrives with a clone or a pull. What it approves counts on this machine only once a person accepted it."""
 
+import hashlib
 import json
 import shutil
 import subprocess
@@ -9,6 +10,7 @@ import pytest
 from typer.testing import CliRunner
 
 from rigseal import cli as cli_module
+from rigseal import signing
 from rigseal.cli import app
 from rigseal.core import main_checkout, run_hook
 
@@ -412,6 +414,25 @@ def test_the_merge_advice_works_when_only_the_signature_conflicts(env, tmp_path,
     assert advice in " ".join(r.output.split()), r.output
     run(*advice.split()[1:])
     assert set(pending(home, project)) == {"claude-code/project/skill/b", "claude-code/project/mcp/sneak"}
+
+
+def test_a_signed_lock_from_0_2_0_whose_files_did_not_change(env, tmp_path, key):
+    """Without a key you can accept it. Only its wording waits for someone who signs."""
+    home, project = env
+    signers(project / ".rigseal/allowed_signers", key)
+    settings, lock = project / ".claude/settings.json", project / "rigseal.lock"
+    write(settings, '{"env": {"A": "b"}}')
+    author(tmp_path, "approve", "-y", "--key", str(key))
+    doc = json.loads(lock.read_text())
+    entry = doc["items"]["claude-code/project/settings/settings.json"]
+    entry["sha256"] = hashlib.sha256(settings.read_bytes()).hexdigest()
+    entry["files"] = {"settings.json": entry["sha256"]}  # as 0.2.0 wrote it
+    write(lock, json.dumps(doc))
+    signing.sign(lock, key)
+    before = lock.read_text()
+    r = cli(home, project, "approve", "-y")
+    assert r.exit_code == 0 and "in an outdated way" in " ".join(r.output.split()), r.output
+    assert lock.read_text() == before
 
 
 def test_setup_in_a_second_repo_says_what_waits(env):

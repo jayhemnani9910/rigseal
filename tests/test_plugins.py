@@ -459,6 +459,16 @@ def test_the_version_counts_for_a_codex_plugin_too_big_to_read_whole(env, monkey
     assert cli(env, "check").exit_code == 1
 
 
+def test_a_plugins_server_with_other_args_and_a_new_version_says_both(env):
+    cache = env[0] / ".codex/plugins/cache/mk/p"
+    write(cache / "1.0/.mcp.json", {"mcpServers": {"s": {"command": "node", "args": ["a.js"]}}})
+    cli(env, "init", "--no-sign")
+    (cache / "1.0").rename(cache / "1.1")
+    write(cache / "1.1/.mcp.json", {"mcpServers": {"s": {"command": "node", "args": ["b.js"]}}})
+    out = " ".join(cli(env, "diff").output.split())
+    assert "version: 1.0 -> 1.1" in out and "its args, env values or other settings changed" in out
+
+
 def test_a_codex_plugin_that_moves_a_folder_up_is_a_change(env):
     cache = env[0] / ".codex/plugins/cache/mk/p"
     write(cache / "1.0/.mcp.json", servers(db="node"))
