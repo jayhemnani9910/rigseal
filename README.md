@@ -82,7 +82,7 @@ Already uninstalled, and MCP calls are blocked? Install it again and run these t
 
 ## On a team
 
-Commit `rigseal.lock`. If rigseal signs it for you, also commit `rigseal.lock.sig` and a `.rigseal/allowed_signers` file that lists the team's keys ([format](https://github.com/jayhemnani9910/rigseal/blob/main/docs/reference.md#signing)). When a pull brings in items a teammate approved, rigseal asks you to approve them once too. Windows and Linux on one team? Read [this](https://github.com/jayhemnani9910/rigseal/blob/main/docs/reference.md#windows-and-macos) first.
+Commit `rigseal.lock`. If rigseal signs it for you, also commit `rigseal.lock.sig` and a `.rigseal/allowed_signers` file that lists the team's keys ([format](https://github.com/jayhemnani9910/rigseal/blob/main/docs/reference.md#signing)). When a pull brings in items a teammate approved, rigseal asks you to approve them once too. A colleague without rigseal can still change agent config, but someone who has it must approve that before the check below passes. Windows and Linux on one team? Read [this](https://github.com/jayhemnani9910/rigseal/blob/main/docs/reference.md#windows-and-macos) first.
 
 Merge conflict in `rigseal.lock`? Or only in `rigseal.lock.sig`? Merge the config files, take one whole side of the lock (`git checkout HEAD -- rigseal.lock rigseal.lock.sig`, without the second name if you don't sign), and run `rigseal approve`.
 

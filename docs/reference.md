@@ -99,6 +99,8 @@ It denies with exit code 2, which both understand. Copilot names a tool `<server
 
 **Moving or renaming a repo's folder** asks for its approval again: approvals are remembered per folder.
 
+**One dotfiles repo on two machines:** `setup` writes the full path of `rigseal` into the hooks, which is wrong on a machine with another home folder: `status` then says the hook is out of date. Write `~/.local/bin/rigseal hook claude-code` there by hand (or where `which rigseal` says it is, starting with `~`); `setup` leaves that alone.
+
 **Two accounts of one agent** (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`): rigseal checks the one your shell points at, and `setup` and `setup --remove` only touch that one, so run them once per account. Give each account its own machine lock by setting `RIGSEAL_DIR` next to it, or approving one account makes the other's servers show as changed. The agent has to see these variables too, so set them where it starts, not only in one shell. A `~/.claude` shared between your laptop and a container needs `rigseal` at the same path in both.
 
 `rigseal status` says so when a setting of yours turns an agent's hooks off (`disableAllHooks` in Claude Code and Copilot, `features.hooks` in Codex, `hooksConfig` in Gemini CLI). A repo that does it is flagged by R3.
