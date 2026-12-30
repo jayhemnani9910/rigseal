@@ -507,3 +507,12 @@ def test_setup_says_when_your_settings_keep_its_hooks_off(env):
 def test_setup_with_a_key_the_second_time_says_how_to_sign(env, tmp_path):
     cli(env, "setup", "--no-sign")
     assert "rigseal approve --key" in cli(env, "setup", "--key", str(tmp_path / "k.pub")).output
+
+
+def test_setup_for_one_more_agent_says_that_another_ones_hooks_are_off(env):
+    cli(env, "setup", "--no-sign")
+    settings = env[0] / ".claude/settings.json"
+    write(settings, json.dumps({**json.loads(settings.read_text()), "disableAllHooks": True}))
+    (env[0] / ".gemini").mkdir()
+    out = " ".join(cli(env, "setup", "--no-sign").output.split())
+    assert "hooks on for gemini-cli" in out and out.count("disableAllHooks") == 1

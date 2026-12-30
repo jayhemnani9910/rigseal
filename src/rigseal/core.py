@@ -343,8 +343,14 @@ def _within(seconds: float) -> Iterator[None]:
     def stop(*_: object) -> None:
         raise KeyboardInterrupt(f"the check took too long (over {seconds} seconds), so it was stopped")
 
-    before = signal.signal(signal.SIGINT, stop)
-    timer = threading.Timer(seconds, _thread.interrupt_main)
+    def interrupt() -> None:
+        if sys.platform == "win32":
+            _thread.interrupt_main()
+        else:
+            signal.pthread_kill(main, signal.SIGINT)  # also wakes it from waiting for git or a slow disk
+
+    main, before = threading.get_ident(), signal.signal(signal.SIGINT, stop)
+    timer = threading.Timer(seconds, interrupt)
     timer.daemon = True
     timer.start()
     try:

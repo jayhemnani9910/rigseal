@@ -1,6 +1,7 @@
 import json
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -434,6 +435,19 @@ def test_the_gate_denies_when_the_check_takes_too_long(env, monkeypatch, agent, 
     reply, problem, code = core.run_hook(agent, home, json.dumps(payload).encode())
     assert time.perf_counter() - started < 6
     assert (code == 2 or "deny" in reply) and "too long" in (reply or "") + (problem or "")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows can't wake a waiting thread: there each wait has its own limit")
+def test_the_time_limit_also_ends_a_wait_for_another_program():
+    from rigseal import core
+
+    started = time.perf_counter()
+    with pytest.raises(KeyboardInterrupt, match="too long"), core._within(1):
+        try:
+            subprocess.run([sys.executable, "-c", "import time; time.sleep(8)"], check=False)
+        except Exception:  # noqa: BLE001  as the collectors do
+            pass
+    assert time.perf_counter() - started < 5
 
 
 def test_the_gates_time_limit_leaves_the_rest_alone(env, monkeypatch):

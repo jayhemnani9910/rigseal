@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -148,7 +149,8 @@ class Lock:
 
 def git_in(folder: Path) -> str:
     """How a git command in a message starts, so that it works from where the person is."""
-    return "git" if Path.cwd() == folder else f"git -C {shlex.quote(str(folder))}"
+    quoted = subprocess.list2cmdline([str(folder)]) if os.name == "nt" else shlex.quote(str(folder))
+    return "git" if Path.cwd() == folder else f"git -C {quoted}"
 
 
 def read_lock(path: Path, repo: bool = False) -> Lock | None:

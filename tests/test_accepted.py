@@ -902,6 +902,8 @@ def test_dropping_your_own_signature_says_what_happens_to_the_teams(env, tmp_pat
     r = cli(home, project, "approve", "-y", "--no-sign", "--allow-unsigned")
     assert team.is_file() == listed  # a team that lists its signers never gets an unsigned lock
     assert (r.exit_code, "Ask someone who signs" in r.output) == ((2, True) if listed else (0, False))
+    if listed:
+        assert cli(home, project, "init", "--force", "--no-sign", "--allow-unsigned").exit_code == 2 and team.is_file()
 
 
 def test_a_broken_signed_lock_is_only_to_be_restored(env, key):
