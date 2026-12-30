@@ -72,7 +72,7 @@
 - A merge conflict in `rigseal.lock` gets a message that says what to do.
 - `setup` accepts the hooks it adds itself, so there is no second approve.
 - `approve` no longer asks for a signing key when only the machine lock changes and the signed lock is the repo's.
-- Upgrading rigseal no longer makes the hooks report or deny items whose files did not change. Drift is the file hash plus the facts it doesn't cover (a link target, enabled).
+- From this version on, an upgrade of rigseal doesn't make the hooks report or deny items whose files did not change. Drift is the file hash plus the facts it doesn't cover (a link target, enabled).
 - `check` fails when a lock describes an item wrongly: right hash, but made-up or outdated capabilities, details or file list (`outdated`). A pull request could use that to look harmless. `rigseal approve` writes the entry again.
 - A settings file with a NUL character in a key is refused, as no agent needs one.
 
