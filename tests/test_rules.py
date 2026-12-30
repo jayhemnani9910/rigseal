@@ -333,7 +333,9 @@ def test_r16_never_prints_a_url_package():
         ("python", ["server.py", "-c", "config.yaml"]),
         ("python3", ["-u", "-m", "my_mcp", "-c", "x"]),
         ("node", ["dist/index.js", "-p", "3000"]),
-        ("node", ["--import", "./otel.mjs", "dist/index.js", "-e", "prod"]),
+        ("node", ["--import", "./otel.mjs", "dist/index.js"]),
+        ("node", ["--enable-source-maps", "dist/index.js", "-e", "prod"]),
+        ("bun", ["run", "index.ts", "-e", "prod"]),
         ("bash", ["start.sh", "-e", "prod"]),
         ("deno", ["run", "-A", "-c", "deno.json", "main.ts"]),
         ("cmd", ["/c", "npx", "-y", "pkg@1.2.3"]),
@@ -476,7 +478,6 @@ def test_r2_keeps_looking_until_it_meets_a_script(command, args):
         ("cmd", ["/c", "node", "C:\\mcp\\index.js", "-e", "prod"]),
         ("cmd", ["/c", "python", "-m", "my_mcp", "-c", "x"]),
         ("cmd", ["/c", "uv", "run", "server.py"]),
-        ("cmd", ["/c", "docker", "run", "-i", "--rm", "-e", "KEY", "img"]),
         ("node", ["/index.js", "-p", "3000"]),
         ("python3", ["-um", "my_mcp", "-c", "x"]),
         ("bash", ["./start", "-e", "prod"]),
@@ -506,3 +507,35 @@ def test_rules_stay_quick_on_hostile_args():
     for command, args in (("python3", ["-" + "c" * n + "!"]), ("perl", ["-" + "e" * n + "!"]), ("cmd", ["/d"] * n), ("env", ["A=b"] * n), ("bash", ["-x"] * n)):
         r2_risky_stdio(mcp({"command": command, "args": args}))
     assert time.perf_counter() - started < 5
+
+
+@pytest.mark.parametrize(
+    "command, args",
+    [
+        ("node", ["--conditions", "a/b", "-e", "x"]),
+        ("node", ["--redirect-warnings", "/dev/null", "-e", "x"]),
+        ("node", ["--some-new-flag", "x.js", "-e", "x"]),
+        ("python3", ["-uX", "pycache_prefix=/x/y", "-c", "x"]),
+        ("perl", ["-wI", "/x", "-e", "x"]),
+        ("ruby", ["-wI", "/x", "-e", "x"]),
+        ("powershell", ["-WorkingDir", "C:\\x", "-Command", "x"]),
+        ("cmd", ["/c", "uv", "run", "python", "-uc", "x"]),
+        ("cmd", ["/c", "uv", "run", "node", "-e", "x"]),
+        ("cmd", ["/c", "docker", "run", "--rm", "alpine", "sh", "-lc", "x"]),
+        ("cmd", ["/c", "pnpm", "exec", "node", "-e", "x"]),
+        ("cmd", ["/c", "node", "-r", "my dir/init.js", "-e", "x"]),
+        ("cmd", ["/c", 'node --env-file "C:\\my dir\\.env" -e x']),
+        ("cmd", ["/c", "npx", "--shell", "bash", "-c", "x"]),
+        ("cmd", ["/c", "npx", "-yc", "x"]),
+        ("node", ["--import", "./otel.mjs", "dist/index.js", "-e", "prod"]),  # honest, but it can't be told apart
+    ],
+)
+def test_r2_warns_when_it_can_not_tell_whose_flag_it_is(command, args):
+    assert ("R2", "high") in msgs(r2_risky_stdio(mcp({"command": command, "args": args})))
+
+
+@pytest.mark.parametrize("value", ["Read # don't allow Bash", "[Read] # not \"Bash\"", "Read # it's Bash's"])
+def test_a_comment_with_quotes_is_still_a_comment(value):
+    from rigseal.capabilities import frontmatter
+
+    assert frontmatter(f"---\nallowed-tools: {value}\n---\n")["allowed-tools"] == ["Read"]

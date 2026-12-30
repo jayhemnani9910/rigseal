@@ -35,14 +35,15 @@ HOOK_ENV = re.compile(r"^(RIGSEAL_\w*|PATH|PYTHON(PATH|HOME|STARTUP)|LD_PRELOAD|
 BROAD_BASH = re.compile(rf"^Bash(\((\*|\*\*|\*:\*|({'|'.join(re.escape(s) for s in sorted(SHELLS))})[: ]\*)\))?$")
 NOT_POSIX = {"pwsh", "powershell", "cmd"}  # their long single-dash flags aren't clusters
 CURL_PIPE_SH = re.compile(followed_by(r"\b(curl|wget)\b", r"\|\s*(ba|z|da)?sh\b", r"[^|]"))
-# Interpreter flags whose value can look like a script but isn't the one that runs.
-FILE_FLAGS = {
-    "--require", "--import", "--loader", "--experimental-loader", "--env-file", "--env-file-if-exists", "--preload", "--cwd",
-    "--rcfile", "--init-file", "-workingdirectory", "-wd", "-settingsfile", "-configurationfile",
+# Switches that take no value. Only after nothing but these is the next word surely the script (or package), and what
+# follows its own business. After any other flag nothing is assumed, and every `-c` counts.
+PLAIN = {
+    "python": re.compile(r"-[uBIOsSEqvbdP]+"), "ruby": re.compile(r"-w"), "perl": re.compile(r"-w"),
+    "node": re.compile(r"--(no-warnings|enable-source-maps|experimental-strip-types|no-deprecation|trace-warnings|inspect)"),
+    "bun": re.compile(r"run"), "npx": re.compile(r"-y|--yes|-q|--quiet"),
 }  # fmt: skip
-SHORT_FILE_FLAGS = {"python": {"-W", "-X"}, "node": {"-r", "-C"}, "bun": {"-r"}, "ruby": {"-r", "-I", "-C"}, "perl": {"-I"}}
-SCRIPT = re.compile(r"[/\\]|\.(pyz?|[mc]?[jt]s|[jt]sx|rb|pl|sh|bash|zsh|fish|ps1)$", re.I)
-CMD_OPERATORS = re.compile(r"[&|<>^\n]")
+PLAIN_SHELL = re.compile(r"-[lixuv]+|--login|--norc|--noprofile")
+CMD_OPERATORS = re.compile(r"[&|<>^\n\"]")
 
 
 def _base(cmd: object) -> str:
@@ -72,45 +73,44 @@ def _mcp_parts(item: Item) -> tuple[str, list[str]] | None:
         if not rest:
             break
         cmd, *args = rest
-    if _base(cmd) == "cmd":  # `cmd /c npx pkg`, the usual form on Windows, runs npx. Other programs stay inline shell code
-        rest = deque(" ".join(args).split())
-        while rest and rest[0].lower() in ("/d", "/s", "/q"):
-            rest.popleft()
-        if len(rest) > 1 and rest.popleft().lower() == "/c" and not any(CMD_OPERATORS.search(a) for a in args):
-            program = _base(rest[0])
-            own = _runner_flags(list(rest)[1:]) if program in RUNNERS else rest  # `npx -c` runs a shell line, `npx pkg -c` doesn't
-            calls = any(a == "-c" or a.startswith("--call") for a in own)
-            if program.rstrip("0123456789.") in INTERPRETERS or program in {*RUNNERS, "pnpm", "uv", "docker"} and not calls:
-                cmd, *args = rest
+    if _base(cmd) == "cmd" and (rest := _after_cmd(args)):
+        cmd, *args = rest
     return cmd, args
 
 
-def _runner_flags(args: list[str]) -> list[str]:
-    """What comes before the package or program that npx and the like run."""
-    for i, a in enumerate(args):
-        if not a.startswith("-") and (i == 0 or args[i - 1] not in PACKAGE_FLAGS | VALUE_FLAGS):
-            return args[:i]
-    return args
+def _after_cmd(args: list[str]) -> list[str] | None:
+    """What `cmd /c npx pkg`, the usual form on Windows, runs. None if it isn't plainly one known program: then it stays
+    inline shell code."""
+    i = next((i for i, a in enumerate(args) if a.lower() not in ("/d", "/s", "/q")), len(args))
+    rest = args[i + 1 :]
+    if len(rest) == 1:
+        rest = rest[0].split()
+    if args[i : i + 1] not in (["/c"], ["/C"]) or not rest or any(CMD_OPERATORS.search(a) for a in rest):
+        return None
+    program = _base(rest[0])
+    if program.rstrip("0123456789.") in INTERPRETERS:
+        return rest
+    own, _ = _split_script("npx", rest[1:]) if program in RUNNERS else (rest[1:], "")  # `npx -c` runs a shell line, `npx pkg -c` doesn't
+    inline = any(_cluster(a, "c") or _cluster(a, "e") or a in ("-p", "/c") or a.startswith(("--call", "--eval", "--print")) for a in own)
+    return rest if program in {*RUNNERS, "pnpm", "uv"} and not inline else None
 
 
 def _split_script(name: str, args: list[str]) -> tuple[list[str], str]:
-    """The interpreter's own flags, and the script they lead to. What follows a script or `-m module` belongs to it.
-    Only something that looks like a script counts as one: a flag's unknown value must not hide a `-c` behind it."""
-    flags, it = [], iter(args)
-    for a in it:
-        if name == "python" and _cluster(a, "m") and a.endswith("m"):
-            return flags, ""
-        if a.lower() == "-file" and name in NOT_POSIX:
-            return flags, next(it, "")
-        if a.startswith(("-", "+")):
-            flags.append(a.split("=", 1)[0] if a.startswith("--") else a)
-            if a in FILE_FLAGS or a in SHORT_FILE_FLAGS.get(name, ()) or name in NOT_POSIX and a.lower() in FILE_FLAGS:
-                next(it, None)
-        elif SCRIPT.search(a) and not (name == "cmd" and a.startswith("/")):
-            return flags, a
-        else:
-            flags.append(a)
-    return flags, ""
+    """The program's own flags and the script they lead to, or everything and "" when that can't be told (see PLAIN)."""
+    plain = PLAIN.get(name, PLAIN_SHELL if name in SHELLS else None)
+    if name == "deno":  # `deno eval x`: the first word is a subcommand
+        return args, ""
+    for i, a in enumerate(args):
+        if name in NOT_POSIX:
+            if a.lower() == "-file":  # PowerShell gives everything after it to the script
+                return args[:i], "".join(args[i + 1 : i + 2])
+        elif name == "python" and re.fullmatch(r"-[uBIOsSEqvbdP]*m", a):
+            return args[:i], ""
+        elif not a.startswith(("-", "+")) and not (name == "bun" and a == "run"):
+            return args[:i], a
+        elif not (plain and plain.fullmatch(a)):
+            break
+    return args, ""
 
 
 def _cluster(arg: str, letter: str) -> bool:
@@ -127,7 +127,7 @@ def _inline_shell_flag(base: str, args: list[str]) -> str | None:
 def _runs_inline_code(name: str, args: list[str]) -> bool:
     if name == "deno":  # its -c names a config file
         return next((a for a in args if not a.startswith("-")), "") == "eval"
-    if set(args) & INLINE_FLAGS:
+    if {a.split("=", 1)[0] for a in args} & INLINE_FLAGS:
         return True
     if name == "python":
         return any(_cluster(a, "c") for a in args)

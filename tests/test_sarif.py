@@ -84,3 +84,17 @@ def test_every_result_has_a_location_github_can_use(env):
     found = sarif(cli(env, "check", "--sarif", "--require-signature"))["results"]
     uris = [x["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] for x in found if x["ruleId"] == "SIGNATURE"]
     assert uris == ["rigseal.lock", "machine.lock"]
+
+
+def test_a_signature_problem_always_names_its_lock(env, tmp_path):
+    from rigseal import core
+
+    home, project = env
+    cli(env, "init", "--no-sign")
+    for name in (project / "rigseal.lock", home / ".rigseal/machine.lock"):
+        doc = json.loads(name.read_text()) | {"signedBy": "me@example.com"}
+        name.write_text(json.dumps(doc))
+        name.with_name(name.name + ".sig").write_text("x")
+    ctx = core.load_ctx(home, project)
+    problems = core.signature_problems(ctx, repo_only=False, require=True)
+    assert len(problems) == 2 and "rigseal.lock" in problems[0] and "machine.lock" in problems[1], problems

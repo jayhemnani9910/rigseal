@@ -79,8 +79,7 @@ def frontmatter(text: str) -> dict[str, list[str]]:
     for line in text[3:end].splitlines():
         if line.lstrip().startswith("#"):
             continue
-        if (at := line.find(" #", max(line.rfind('"'), line.rfind("'")) + 1)) > 0:  # a comment, unless it is inside quotes
-            line = line[:at]
+        line = _without_comment(line)
         if m := re.match(r"^([\w-]+):\s*(.*)$", line):
             current, value = m.group(1), m.group(2).strip()
             folded = re.fullmatch(r"[>|][+-]?\d?", value)  # the value is in the indented lines below
@@ -90,6 +89,17 @@ def frontmatter(text: str) -> dict[str, list[str]]:
         elif current and line[:1].isspace():
             out[current] += [v.strip("\"'") for v in _split_items(line.strip().strip("[]"))]
     return out
+
+
+def _without_comment(line: str) -> str:
+    """Cut at the first ` #` that is not inside quotes."""
+    start, single, double = 0, 0, 0
+    while (at := line.find(" #", start)) >= 0:
+        single, double = single + line.count("'", start, at), double + line.count('"', start, at)
+        if single % 2 == 0 and double % 2 == 0:
+            return line[:at]
+        start = at + 1
+    return line
 
 
 def _split_items(value: str) -> list[str]:

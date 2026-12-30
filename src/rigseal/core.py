@@ -221,7 +221,7 @@ def lock_problems(ctx: Ctx, lock: lk.Lock, require: bool, allowed: Path | None =
         for signer_list in dict.fromkeys(lists):
             signing.verify(lock.path, lock.signed_by, signer_list)
     except SignError as e:
-        return [str(e)]
+        return [str(e) if lock.path.name in str(e) else f"{lock.path}: {e}"]
     if require and project and outside is None and signers.is_relative_to(project):
         return [f"{lock.path} is only checked against a signer list inside the repo, which anyone who can edit the lock can change. Pass --allowed-signers."]
     return []
