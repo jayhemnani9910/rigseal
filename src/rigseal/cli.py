@@ -169,7 +169,7 @@ def print_changes(found: list[lk.Change], findings: dict[str, list[Finding]], al
         if c.lock_unaccepted:
             out.print("    What the repo's lock has isn't approved on this machine either, so look at the whole item, not only at this:")
         groups = (("changed", c.files_changed), ("new" if kind == "settings" else "new file", c.files_added), ("gone", c.files_removed))
-        if kind == "settings" and c.files_removed == [c.key.rsplit("/", 1)[-1]]:
+        if kind == "settings" and c.files_removed == [c.key.rsplit("/", 1)[-1]] and not c.files_changed:
             if c.status == "outdated":
                 continue
             out.print(f"    An older rigseal recorded this file as a whole. It has changed since you approved it, but what can't be told. It sets: {safe(', '.join(c.files_added)) or 'nothing that counts'}")
@@ -188,8 +188,11 @@ def print_changes(found: list[lk.Change], findings: dict[str, list[Finding]], al
         other = [d for d in c.details_changed if d != "capabilities"]
         for d in other:
             out.print(f"    {safe(_detail_change(d, c.before.get(d), c.after.get(d)))}")
-        if kind == "mcp" and c.status == "changed" and not set(other) - lk.LABELS:
-            out.print(f"    same {'package' if 'package' in c.after else 'command' if 'command' in c.after else 'host'}; its args, env values or other settings changed")
+        if kind == "mcp" and c.status == "changed":  # the lock has one hash for all that isn't shown, so it can't say what of it changed
+            if set(other) - lk.LABELS:
+                out.print("    its args, env values or other settings may have changed too")
+            else:
+                out.print(f"    same {'package' if 'package' in c.after else 'command' if 'command' in c.after else 'host'}; its args, env values or other settings changed")
 
 
 def _detail_change(name: str, old: Any, new: Any) -> str:
@@ -407,6 +410,8 @@ def _approved(ctx: Ctx, keys: set[str] | None, who: str, keep: Set[str] = frozen
 
 def _full_key(given: str, pending: list[lk.Change]) -> str:
     """A pending change can be named by its last part (`db`) when only one has it."""
+    if any(c.key == given for c in pending):
+        return given
     hits = [c.key for c in pending if c.key.split("/", 3)[3] == given]
     if len(hits) > 1:
         raise _fail(f"{given} matches {', '.join(hits)}. Use the full key.")
