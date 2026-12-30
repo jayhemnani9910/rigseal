@@ -173,8 +173,8 @@ def unknown_server(agent: str, payload: dict, keys: Iterable[str], listed: list[
     elif not tool.startswith("mcp__"):  # a resource tool, or a skill, whose name can be a plugin's as well
         name = args.get("server") if isinstance(args, dict) and "resource" in tool.lower() else None
     elif agent == "codex":
-        names = [n for n in _codex_names(tool) if n != "mcp"] + _codex_names(tool.removeprefix("mcp__"))
-        return None if any(n in known for n in names) else next(iter(names), tool)
+        names = [n for n in _codex_names(tool) if n != "mcp" or tool.startswith("mcp__mcp__")]  # else that is only the prefix
+        return None if any(n in known for n in names) else re.sub(rf"^{HEX12}__", "", tool.removeprefix("mcp__")).split("__")[0] or tool
     else:
         info = payload.get("mcp_server")
         name = info.get("name") if isinstance(info, dict) else None
