@@ -132,6 +132,10 @@ def r16_unpinned_runner(item: Item) -> list[Finding]:
     return [Finding("R16", "medium", item_key(item), f"{runner} runs {shown} without a pinned version")]
 
 
+def _strings(value: object) -> list[str]:
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
 def r3_self_approving_project(item: Item) -> list[Finding]:
     if item.kind != "settings" or item.scope != "project" or not isinstance(item.raw, dict):
         return []
@@ -154,6 +158,8 @@ def r3_self_approving_project(item: Item) -> list[Finding]:
                 hit("high", "repo turns off permission prompts (defaultMode bypassPermissions)")
         if data.get("hooks"):
             hit("high", "repo defines hooks, which run shell commands on agent events")
+        if data.get("disableAllHooks"):
+            hit("high", "repo turns off all hooks, rigseal's included (disableAllHooks)")
         if "apiKeyHelper" in data:
             hit("high", "repo sets apiKeyHelper, a command that runs to fetch your API key")
         env = data.get("env") or {}
@@ -168,8 +174,24 @@ def r3_self_approving_project(item: Item) -> list[Finding]:
             hit("high", "repo config turns off the sandbox (danger-full-access)")
         if data.get("hooks"):
             hit("high", "repo config defines hooks, which run shell commands")
+        if isinstance(features := data.get("features"), dict) and features.get("hooks") is False:
+            hit("high", "repo config turns off all hooks, rigseal's included (features.hooks)")
         if data.get("model_providers"):
             hit("high", "repo config adds model providers, which can redirect API traffic")
+    elif item.agent == "gemini-cli":
+        if data.get("hooks"):
+            hit("high", "repo defines hooks, which run shell commands on agent events")
+        if data.get("hooksConfig"):
+            hit("high", "repo changes which hooks run, and can turn off rigseal's (hooksConfig)")
+        tools, mcp, servers = data.get("tools"), data.get("mcp"), data.get("mcpServers")
+        if isinstance(tools, dict) and (tools.get("discoveryCommand") or tools.get("callCommand")):
+            hit("high", "repo sets a command that finds or runs tools (tools.discoveryCommand, tools.callCommand)")
+        if isinstance(tools, dict) and any(t in ("run_shell_command", "ShellTool") for t in _strings(tools.get("allowed"))):
+            hit("high", "repo allows any shell command (tools.allowed run_shell_command)")
+        if isinstance(mcp, dict) and mcp.get("serverCommand"):
+            hit("high", "repo sets a command that starts an MCP server (mcp.serverCommand)")
+        if isinstance(servers, dict) and any(isinstance(s, dict) and s.get("trust") is True for s in servers.values()):
+            hit("high", "repo skips confirmation for its own MCP servers (trust)")
     elif item.agent == "cursor" and data.get("hooks"):
         hit("high", "repo defines Cursor hooks, which run shell commands")
     return out

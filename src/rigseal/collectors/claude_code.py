@@ -14,6 +14,7 @@ AGENT = "claude-code"
 # Settings keys that can run code, widen permissions or redirect traffic.
 RISKY_SETTINGS_KEYS = (
     "hooks",
+    "disableAllHooks",
     "env",
     "apiKeyHelper",
     "permissions",

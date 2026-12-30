@@ -179,6 +179,8 @@ def _notes(item: Item) -> str:
 
 
 def _hook_state(target: hook_config.Target) -> str:
+    if setting := hook_config.turned_off(target):
+        return f"[red]turned off[/red] by {setting} in your settings, so nothing is blocked"
     if not hook_config.missing(target):
         return "[green]on[/green]" + (" (trust it in Codex: /hooks)" if target.agent == "codex" else "")
     return "[yellow]out of date[/yellow], run `rigseal setup`" if hook_config.installed(target) else "[yellow]missing[/yellow]"
@@ -579,7 +581,7 @@ def scan(
 
 @app.command()
 def hook(
-    agent: Annotated[str, typer.Argument(help="claude-code, cursor or codex")],
+    agent: Annotated[str, typer.Argument(help="claude-code, cursor, codex or gemini-cli")],
     home: HomeOpt = Path.home(),
 ) -> None:
     """Run as an agent hook: reads the hook's JSON on stdin, prints the agent's JSON reply. See README for setup."""

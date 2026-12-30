@@ -10,12 +10,14 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
+from rigseal.collectors.gemini import gemini_dir
 from rigseal.model import CollectError
-from rigseal.readers import read_json
+from rigseal.readers import read_json, read_toml
 
 CLAUDE_COMMAND = "rigseal hook claude-code"
 CURSOR_COMMAND = "rigseal hook cursor"
 CODEX_COMMAND = "rigseal hook codex"
+GEMINI_COMMAND = "rigseal hook gemini-cli"
 
 
 def _claude(matcher: str, command: str = CLAUDE_COMMAND, **more: object) -> dict:
@@ -53,6 +55,12 @@ def targets(home: Path) -> list[Target]:
         }
         probes = {"SessionStart": ("startup", "resume"), "PreToolUse": MCP_CALLS}
         found.append(Target("codex", codex_home / "hooks.json", CODEX_COMMAND, wanted, {}, probes))
+    if (gemini := gemini_dir(home)).is_dir():
+        run = {"type": "command", "command": GEMINI_COMMAND, "timeout": 30_000}  # milliseconds here
+        # The matcher is a regex that can match anywhere, so this covers `read_mcp_resource` as well.
+        wanted = {"SessionStart": {"hooks": [run]}, "BeforeTool": {"matcher": "mcp_", "hooks": [run]}}
+        probes = {"SessionStart": ("startup", "resume"), "BeforeTool": GEMINI_MCP_CALLS}
+        found.append(Target("gemini-cli", gemini / "settings.json", GEMINI_COMMAND, wanted, {}, probes))
     if (home / ".cursor").is_dir():
         wanted = {"sessionStart": {"command": CURSOR_COMMAND}, "beforeMCPExecution": {"command": CURSOR_COMMAND, "failClosed": True}}
         found.append(Target("cursor", home / ".cursor" / "hooks.json", CURSOR_COMMAND, wanted, {"version": 1}))
@@ -80,7 +88,8 @@ UP_TO_USER = ("command", "timeout")  # a full path to rigseal or a longer timeou
 
 EXACT_MATCHER = re.compile(r"^[A-Za-z0-9_\- ,|]*$")
 MCP_CALLS = ("mcp__*",)  # every MCP call: no sample can prove that, so only a matcher known to match all counts
-ALL_MCP_MATCHERS = (None, "", "*", ".*", "mcp__.*")
+GEMINI_MCP_CALLS = ("mcp_*",)
+ALL_MCP_MATCHERS = {MCP_CALLS: (None, "", "*", ".*", "mcp__.*"), GEMINI_MCP_CALLS: (None, "", "*", ".*", "mcp_")}
 CONFIG_SOURCES = ("user_settings", "project_settings", "local_settings", "skills")
 
 
@@ -100,8 +109,8 @@ def fires(matcher: object, value: str) -> bool:
 
 
 def covers(matcher: object, probes: tuple[str, ...]) -> bool:
-    if probes == MCP_CALLS:
-        return matcher in ALL_MCP_MATCHERS
+    if probes in ALL_MCP_MATCHERS:
+        return matcher in ALL_MCP_MATCHERS[probes]
     return all(fires(matcher, p) for p in probes)
 
 
@@ -153,6 +162,26 @@ def installed(target: Target) -> bool:
     """True if any event already calls rigseal, so what `missing` reports is an update, not a first install."""
     hooks = _read(target).get("hooks", {})
     return any(_ours(hooks.get(event, []), target.command) for event in target.wanted)
+
+
+def turned_off(target: Target) -> str | None:
+    """The setting that stops this agent from running hooks at all, if the user has it on."""
+    if target.agent == "codex":
+        features = (read_toml(target.path.with_name("config.toml")) or {}).get("features")
+        return "features.hooks" if isinstance(features, dict) and features.get("hooks") is False else None
+    return hooks_off(target.agent, read_json(target.path) or {}, target.command)
+
+
+def hooks_off(agent: str, settings: dict, command: str) -> str | None:
+    if agent == "claude-code" and settings.get("disableAllHooks") is True:
+        return "disableAllHooks"
+    config = settings.get("hooksConfig")
+    if agent == "gemini-cli" and isinstance(config, dict):
+        if config.get("enabled") is False:
+            return "hooksConfig.enabled"
+        if isinstance(config.get("disabled"), list) and command in config["disabled"]:
+            return "hooksConfig.disabled"
+    return None
 
 
 def add(target: Target) -> None:

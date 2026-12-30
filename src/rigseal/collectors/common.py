@@ -78,7 +78,8 @@ def mcp_item(agent: str, name: str, cfg: object, scope: str, where: Path) -> Ite
     """An MCP server entry. The full config is hashed; only non-secret facts go in details."""
     details: dict = {}
     if isinstance(cfg, dict):
-        transport = cfg.get("type") or ("stdio" if "command" in cfg else "http" if "url" in cfg else "unknown")
+        url = next((cfg[k] for k in ("url", "httpUrl", "serverUrl") if k in cfg), None)  # Gemini CLI and Windsurf have their own names
+        transport = cfg.get("type") or ("stdio" if "command" in cfg else "http" if url is not None else "unknown")
         details["transport"] = str(transport)
         if "command" in cfg:
             # Some configs put the whole command line here. Keep the program only: what follows can hold secrets.
@@ -86,9 +87,9 @@ def mcp_item(agent: str, name: str, cfg: object, scope: str, where: Path) -> Ite
             details["command"] = (words[0] + (" ..." if len(words) > 1 else "")) if words else ""
             args = cfg.get("args")
             details["arg_count"] = len(args) if isinstance(args, list) else 0
-        if "url" in cfg:
+        if url is not None:
             try:
-                details["host"] = urlparse(str(cfg["url"])).netloc.rpartition("@")[2]  # never the user:password part
+                details["host"] = urlparse(str(url)).netloc.rpartition("@")[2]  # never the user:password part
             except ValueError:
                 details["host"] = "invalid url"
         for key in ("env", "headers", "http_headers"):
