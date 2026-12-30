@@ -83,7 +83,12 @@ def _settings(path: Path, scope: str, items: list[Item]) -> set[str]:
     data = read_json(path)
     if data is None:
         return set()
-    items.append(common.settings_item(AGENT, path, data, scope, RISKY_SETTINGS_KEYS, COSMETIC_KEYS))
+    shown = dict(data)
+    if isinstance(ide := data.get("ide"), dict) and "hasSeenNudge" in ide:  # Gemini CLI's note that you answered a question
+        shown["ide"] = {k: v for k, v in ide.items() if k != "hasSeenNudge"}
+        if not shown["ide"]:
+            del shown["ide"]
+    items.append(common.settings_item(AGENT, path, shown, scope, RISKY_SETTINGS_KEYS, COSMETIC_KEYS))
     servers = data.get("mcpServers")
     servers = dict(servers) if isinstance(servers, dict) else {}
     mcp, context = data.get("mcp"), data.get("context")

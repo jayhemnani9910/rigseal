@@ -24,6 +24,7 @@
 - Changes that went unnoticed: linked folders inside `rules/`, `commands/` and `agents/`, links inside a skill, Claude Code's saved workflows, skills in the packages of a monorepo, scripts behind `fileSuggestion`, `subagentStatusLine`, `gcpAuthRefresh` and Gemini's `discoveryCommand`, and instruction files named in Codex's and Gemini's config. **`check` can show these as new once.** An instruction file only your own config names now goes in your machine lock, not the repo's.
 - In a container where the repo belongs to another user, git-ignored files no longer count. Without git, rigseal says that they do.
 - A deleted skill no longer comes back as "added" because its `__pycache__` or an empty folder stayed.
+- Scripts behind a hook that sets `cwd`, and behind Devin's `.devin/hooks.v1.json`, are tracked. They show up as new once.
 - A running Claude Code no longer makes its installed plugins look changed.
 - Fewer false alarms: a script's own `-c`/`-e` arguments, `cmd /c npx`, `irm ... | iex`, joined emoji, Persian text, local addresses, `uvx -p`, and every way to write `allowed-tools`.
 - Reads a repo's `.codex/rules/` and the file `context.fileName` names in `~/.gemini/`. They show up as new once.

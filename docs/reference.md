@@ -101,7 +101,7 @@ It denies with exit code 2, which both understand. Copilot names a tool `<server
 
 `rigseal status` says so when a setting of yours turns an agent's hooks off (`disableAllHooks` in Claude Code and Copilot, `features.hooks` in Codex, `hooksConfig` in Gemini CLI). A repo that does it is flagged by R3.
 
-Adding these by hand changes your settings, so approve once afterwards.
+Adding these by hand changes your settings, so approve once afterwards. After `setup --remove`, `rigseal check` shows the hooks as gone until you approve that too.
 
 ## Options
 
@@ -189,6 +189,7 @@ Skill folders are hashed file by file, dotfiles included. Symlinked skills are l
 - Claude Code: in a git worktree without its own `.claude/skills` (or commands, agents), the main checkout's, which Claude Code then uses: run `rigseal check` there. Commands, agents, rules and workflows in subfolders, the script behind a hook declared inside a skill or agent file (the file itself is read), scheduled tasks and memory. `CLAUDE.md` in parent folders and subfolders and the files it imports with `@`, output styles, `.mcp.json` in parent folders, MCP servers declared inside agent files, packaged server bundles (`.mcpb`), managed (enterprise) settings, and the home folder when it is the project.
 - Cursor: `agents/`, `commands/`, plugins, rules in subfolders. Its Terminal UI (docs.grok.com/build), which names tools and hooks differently: rigseal doesn't gate it.
 - Codex: in a git worktree, project hooks: Codex takes them from the main checkout, so run `rigseal check` there (Codex also asks you to trust a changed hook). `AGENTS.override.md`, `/etc/codex/`, files named in `agents.<name>.config_file`, `prompts/`, `agents/`, `AGENTS.md` in subfolders.
+- The file an MCP server's `envFile` names (VS Code, Cursor): the server entry is locked, the variables in that file are not.
 - Gemini CLI: `.gemini/settings.json` in a subfolder you start it from, `GEMINI.md` in subfolders, `.env` files, MCP servers declared inside agent files, system policies.
 - Devin: `~/.config/devin/{rules,workflows,hooks.v1.json}`, `.devin/AGENTS.md`, servers and plugins from Devin Cloud, `.devin` folders in subfolders, and what it imports from Zed, opencode and Kiro. rigseal has no hook for Devin: its docs don't say how a hook learns which MCP server a call goes to.
 - Servers and plugins given on the command line: `claude --mcp-config`, `codex -c mcp_servers...`, `copilot --additional-mcp-config` and the like. A hook isn't told about them, so one that takes an approved server's name gets through.

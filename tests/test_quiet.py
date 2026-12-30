@@ -90,3 +90,13 @@ def test_a_settings_entry_from_0_2_0_does_not_read_as_a_deleted_file(env):
     assert r.exit_code == 1 and "gone" not in r.output
     out = " ".join(r.output.split())
     assert "An older rigseal recorded this file as a whole" in out and "It sets: env, hooks" in out
+
+
+def test_gemini_noting_that_you_saw_its_question(env):
+    settings = env[0] / ".gemini/settings.json"
+    write(settings, {"tools": {"sandbox": True}})
+    cli(env, "init", "--no-sign")
+    write(settings, {"tools": {"sandbox": True}, "ide": {"hasSeenNudge": True}})
+    assert cli(env, "check").exit_code == 0
+    write(settings, {"tools": {"sandbox": True}, "ide": {"hasSeenNudge": True, "enabled": True}})
+    assert cli(env, "check").exit_code == 1

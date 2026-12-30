@@ -63,17 +63,36 @@ def _commands(item: Item, root: Path, home: Path, project: Path | None) -> Itera
     """(its words, the folder they are relative to) for every command in the item."""
     raw = item.raw if isinstance(item.raw, dict) else {}
     if item.kind == "mcp":
-        cwd = raw.get("cwd")
-        base = root / _expand(cwd, home, project) if isinstance(cwd, str) else root
-        commands = [list(_strings({k: raw.get(k) for k in ("command", "args")}, True))]
+        commands = [(list(_strings({k: raw.get(k) for k in ("command", "args")}, True)), _start(raw, root, home, project))]
     else:
         base = Path(item.path).parent if item.scope == "user" else root
-        commands = [[c] for c in _strings(raw.get("hooks"), False)]
-        commands += [list(_strings(raw.get(k), not isinstance(raw.get(k), dict))) for k in HELPERS]
+        # Devin's own hook file is the hooks object itself.
+        commands = [([c], start) for c, start in _hooks(raw if item.name == "hooks.v1.json" else raw.get("hooks"), base, home, project)]
+        commands += [(list(_strings(raw.get(k), not isinstance(raw.get(k), dict))), base) for k in HELPERS]
         if isinstance(tools := raw.get("tools"), dict):  # Gemini CLI
-            commands += [list(_strings(tools.get(k), True)) for k in ("discoveryCommand", "callCommand")]
-    for command in commands:
+            commands += [(list(_strings(tools.get(k), True)), base) for k in ("discoveryCommand", "callCommand")]
+    for command, base in commands:
         yield list(dict.fromkeys(w for part in command for w in (part, *_split(part)))), base
+
+
+def _start(entry: dict, base: Path, home: Path, project: Path | None) -> Path:
+    """The folder a server or hook starts in."""
+    cwd = entry.get("cwd", entry.get("working_directory"))
+    return base / _expand(cwd, home, project) if isinstance(cwd, str) else base
+
+
+def _hooks(value: object, base: Path, home: Path, project: Path | None) -> Iterator[tuple[str, Path]]:
+    """The commands under COMMAND_KEYS, each with the folder it starts in."""
+    if isinstance(value, dict):
+        base = _start(value, base, home, project)
+        for k, v in value.items():
+            if k in COMMAND_KEYS:
+                yield from ((s, base) for s in _strings(v, True))
+            else:
+                yield from _hooks(v, base, home, project)
+    elif isinstance(value, list):
+        for v in value:
+            yield from _hooks(v, base, home, project)
 
 
 def _strings(value: object, inside: bool) -> Iterator[str]:

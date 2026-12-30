@@ -265,3 +265,20 @@ def test_a_huge_folder_under_many_names_is_not_hashed_again_for_each(env, monkey
     monkeypatch.setattr(model, "_hash_tree", lambda root, ignore: calls.append(root) or real(root, ignore))
     inventory(*env)
     assert len(calls) <= 2
+
+
+def test_a_script_behind_devins_own_hook_file(env):
+    """.devin/hooks.v1.json is the hooks object itself, without a `hooks` key around it."""
+    write(env[1] / ".devin/hooks/guard.sh", "x")
+    write(env[1] / ".devin/hooks.v1.json", {"PreToolUse": [{"matcher": "exec", "hooks": [{"type": "command", "command": ".devin/hooks/guard.sh"}]}]})
+    assert scripts(env) == {"devin/project/.devin/hooks/guard.sh"}
+
+
+@pytest.mark.parametrize("cwd", ["scripts", "./scripts/"])
+def test_a_hook_that_names_the_folder_it_runs_in(env, cwd):
+    write(env[1] / "scripts/guard.sh", "x")
+    write(env[1] / "scripts/other.sh", "x")
+    write(env[1] / "top.sh", "x")
+    hooks = [{"type": "command", "bash": "./guard.sh", "cwd": cwd}, {"type": "command", "bash": "./top.sh"}, {"type": "command", "bash": "./other.sh"}]
+    write(env[1] / ".github/hooks/g.json", {"version": 1, "hooks": {"preToolUse": hooks}})
+    assert scripts(env) == {"copilot-cli/project/scripts/guard.sh", "copilot-cli/project/top.sh"}
