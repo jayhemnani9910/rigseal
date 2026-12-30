@@ -12,8 +12,10 @@ from rigseal.model import CollectError
 MAX_CONFIG_BYTES = 10 * 1024 * 1024  # agent configs are small; a huge one is an attack or an accident
 
 # A JSON string, a // comment, or a /* */ comment. Strings come first so comment markers inside them are kept.
-_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.S)
-_TRAILING_COMMA = re.compile(r'"(?:\\.|[^"\\])*"|,(\s*[}\]])', re.S)
+# One that is never closed runs to the end: looking for its end again from every quote would take minutes.
+_STRING = r'"(?:\\.|[^"\\])*(?:"|\\?\Z)'
+_TOKEN = re.compile(_STRING + r"|//[^\n]*|/\*.*?(?:\*/|\Z)", re.S)
+_TRAILING_COMMA = re.compile(_STRING + r"|,(\s*[}\]])", re.S)
 
 
 def strip_jsonc(text: str) -> str:

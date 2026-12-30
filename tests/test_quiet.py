@@ -5,13 +5,14 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 from rigseal.cli import app
-from rigseal.collectors import claude_code, vscode
+from rigseal.collectors import claude_code, common, vscode
 
 
 def write(path: Path, content) -> None:
@@ -259,3 +260,49 @@ def test_a_vs_code_command_behind_a_second_input(env):
     config("two")
     out = cli(env, "diff").output
     assert "/mcp/a" in out and "/mcp/b" not in out
+
+
+N = 100_000
+STALLING = {
+    "quotes": (".mcp.json", '{"a":' + '"\\' * N),
+    "comments": (".mcp.json", '{"a":1,' + "/* " * N),
+    "commas": (".mcp.json", '{"a":1' + ", " * N),
+    "a long name": (".mcp.json", json.dumps({"mcpServers": {"1" * N: {"command": "x"}}})),
+    "a long command": (".mcp.json", json.dumps({"mcpServers": {"a": {"command": "/x-1.2" * N}}})),
+    "inputs": (".vscode/mcp.json", json.dumps({
+        "inputs": [{"id": str(i), "type": "command", "command": "x"} for i in range(3000)],
+        "servers": {str(i): {"command": "x", "args": ["${input:1}"]} for i in range(3000)},
+    })),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("case", sorted(STALLING))
+def test_no_config_in_a_repo_stalls_a_check(env, case):
+    name, text = STALLING[case]
+    write(env[1] / name, text)
+    started = time.perf_counter()
+    assert cli(env, "check", "--repo").exit_code in (1, 2)
+    assert time.perf_counter() - started < 5
+
+
+def test_a_command_that_names_a_thousand_folders_is_refused_not_searched(env):
+    for i in range(1000):
+        (env[1] / f"d{i}").mkdir()
+    write(env[1] / ".mcp.json", {"mcpServers": {"a": {"command": "sh", "args": [f"d{i}" for i in range(1000)]}}})
+    started = time.perf_counter()
+    r = cli(env, "check", "--repo")
+    assert r.exit_code == 2 and ".mcp.json" in r.output and "too many folders" in r.output
+    assert time.perf_counter() - started < 5
+
+
+@pytest.mark.parametrize("url, host", [
+    ("https://user:s3cret/x@example.com/mcp", "invalid url"), ("https://user:s3cret@example.com:80/mcp", "example.com:80"),
+    ("http://localhost:${PORT}/mcp", "localhost:${PORT}"), ("http://[::1]:80/mcp", "[::1]:80"),
+])  # fmt: skip
+def test_the_host_shown_never_holds_a_password(url, host):
+    assert common.mcp_item("cursor", "a", {"url": url}, "user", Path("x")).details["host"] == host
+
+
+def test_a_variable_set_in_front_of_a_command_is_shown_by_name_only():
+    details = common.mcp_item("cursor", "a", {"command": "TOKEN=s3cret npx foo"}, "user", Path("x")).details
+    assert details["command"] == "TOKEN= ..."
