@@ -24,7 +24,7 @@ RISKY_CONFIG_KEYS = (
 )
 
 # What Codex writes itself: looks, model choice, dismissed notices, which folders you trust (their config is read here anyway).
-COSMETIC_KEYS = ("model", "model_reasoning_effort", "model_reasoning_summary", "model_verbosity", "tui", "notice", "projects")
+COSMETIC_KEYS = ("model", "model_reasoning_effort", "model_reasoning_summary", "model_verbosity", "plan_mode_reasoning_effort", "service_tier", "personality", "tui", "notice", "projects")
 
 optional_file = partial(common.optional_file, AGENT)
 skill_dirs = partial(common.skill_dirs, AGENT)

@@ -34,10 +34,11 @@ RISKY_SETTINGS_KEYS = (
 )
 
 # How Claude Code looks and thinks, changed all day from its menus. `outputStyle` and `language` are not here: they reach the prompt.
-COSMETIC_KEYS = ("$schema", "theme", "model", "effortLevel", "alwaysThinkingEnabled", "verbose", "editorMode", "spinnerTipsEnabled", "prefersReducedMotion")
+COSMETIC_KEYS = ("$schema", "theme", "model", "effortLevel", "alwaysThinkingEnabled", "verbose", "editorMode", "spinnerTipsEnabled", "prefersReducedMotion",
+                 "modelSettings", "fastMode", "tui", "voice", "voiceEnabled")  # fmt: skip
 
-# Session bookkeeping inside synced plugins (one file per running session). Not part of the plugin.
-SYNCED_PLUGIN_IGNORE = frozenset({".in_use"})
+# Bookkeeping at the top of an installed plugin, one file per running session. Not part of the plugin.
+IN_USE = frozenset({"/.in_use"})
 
 optional_file = partial(common.optional_file, AGENT)
 files_matching = partial(common.files_matching, AGENT)
@@ -134,7 +135,7 @@ def _project_keys(project: Path) -> list[Path]:
 
 
 # What a marketplace entry says about a plugin without changing what it does.
-ENTRY_INFO = ("name", "source", "description", "version", "author", "category", "tags", "keywords", "homepage", "repository", "license", "strict", "relativeSource", "displayName")
+ENTRY_INFO = ("name", "source", "description", "version", "author", "category", "tags", "keywords", "homepage", "repository", "license", "strict", "relativeSource", "sourceIsExternal", "displayName")
 
 # In a plugin's own repo, but no part of the plugin: what rigseal writes after hashing it, and Claude Code's worktrees.
 OWN_FILES = frozenset({"/rigseal.lock", "/rigseal.lock.sig", "/.claude/worktrees"})
@@ -163,7 +164,7 @@ def _plugins(root: Path) -> list[Item]:
                     item = tree(OWN_FILES | ignored_in(Path(where)))
                     items.append(item if item.files else tree(OWN_FILES))
                 else:
-                    items.append(tree())
+                    items.append(tree(IN_USE))
                 declared = {k: v for k, v in entry[1].items() if k not in ENTRY_INFO} if isinstance(entry[1], dict) else {}
                 if declared:  # servers, hooks and more can sit in the marketplace's entry, outside the plugin's folder
                     item = common.settings_item(AGENT, entry[0], declared, "plugin", RISKY_SETTINGS_KEYS)
@@ -237,7 +238,7 @@ def _synced_plugins(root: Path) -> list[Item]:
         for d in (p for p in common.children(account) if (p / ".claude-plugin").is_dir()):
             manifest = read_json(d / ".claude-plugin" / "plugin.json") or {}
             name = str(manifest.get("name") or d.name.split("~")[0])
-            items.append(common.tree_item(AGENT, d, "plugin", "plugin", name, {"source": "synced"}, SYNCED_PLUGIN_IGNORE))
+            items.append(common.tree_item(AGENT, d, "plugin", "plugin", name, {"source": "synced"}, IN_USE))
             items += common.plugin_mcp(AGENT, d, name)
     return items
 
