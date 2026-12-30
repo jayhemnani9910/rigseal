@@ -388,3 +388,24 @@ def test_one_agents_read_only_settings_do_not_stop_setup_or_remove(env):
     finally:
         locked.chmod(0o755)
         (home / ".claude").chmod(0o755)
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs a folder it can't write to")
+def test_a_later_setup_and_copilots_own_file_survive_read_only_folders(env):
+    home, _ = env
+    (home / ".copilot").mkdir()
+    assert cli(env, "setup", "--no-sign").exit_code == 0
+    folder = home / ".copilot/hooks"
+    folder.chmod(0o555)
+    try:
+        r = cli(env, "setup", "--remove")
+        assert r.exit_code == 2 and (folder / "rigseal.json").exists() and "rigseal hook" not in (home / ".claude/settings.json").read_text()
+        (folder.parent / "hooks").chmod(0o755)
+        (folder / "rigseal.json").unlink()
+        folder.chmod(0o555)
+        r = cli(env, "setup", "--no-sign")  # the machine lock is there already
+        assert r.exit_code == 2 and "rigseal hook" in (home / ".claude/settings.json").read_text()
+        assert [c["status"] for c in json.loads(cli(env, "diff", "--json").stdout) if "copilot" in c["key"]] == ["removed"]
+        assert all("copilot" in c["key"] for c in json.loads(cli(env, "diff", "--json").stdout))  # the others are settled
+    finally:
+        folder.chmod(0o755)

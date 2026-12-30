@@ -415,19 +415,17 @@ def _to_sign(ctx: Ctx, everything: bool) -> list[lk.Lock]:
     return [lock for lock in locks if lock and not lock.signed_by and lock == lk.read_lock(lock.path)]
 
 
-def _say_side_effects(ctx: Ctx, lock: lk.Lock, keys: set[str] | None, sign: bool) -> None:
-    """What writing this lock does besides what you approved."""
+def _say_side_effects(ctx: Ctx, lock: lk.Lock, accepted: dict[str, dict], sign: bool) -> None:
+    """What writing this lock does besides what you approved. `accepted` is what this machine accepts of the repo once done."""
     old = lk.read_lock(lock.path)
-    if old and {*old.accepted, *old.projects} - {*lock.accepted, *lock.projects}:
+    if old and {*old.accepted, *old.projects} - {*lock.accepted, *lock.projects, ctx.repo_key, ctx.project_key}:
         out.print("[yellow]warning:[/yellow] this replaces the old machine lock, so what you approved in other projects is gone. Approve it again there.")
     if lock.path.name != lk.REPO_LOCK_NAME:
         return
     if old and (gone := sorted((set(old.items) - set(lock.items)) & set(ctx.current.repo))):
         out.print(f"[yellow]warning:[/yellow] the old {lk.REPO_LOCK_NAME} was not trusted. No longer in it until you approve them: {safe(', '.join(gone))}")
-    if sign and keys is not None:
-        waiting = sorted(c.key for c in changes(ctx, repo_only=False) if c.key not in keys and c.key in lock.items)
-        if waiting:
-            out.print(f"[yellow]warning:[/yellow] your signature on {lk.REPO_LOCK_NAME} also covers what is in it but not approved here: {safe(', '.join(waiting))}")
+    if sign and (waiting := sorted(c.key for c in lk.unaccepted(accepted, lock.items))):
+        out.print(f"[yellow]warning:[/yellow] your signature on {lk.REPO_LOCK_NAME} also covers what is in it but not approved here: {safe(', '.join(waiting))}")
 
 
 def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: bool, allow_unsigned: bool) -> None:
@@ -457,8 +455,9 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
             "Pass --key, or --allow-unsigned if that is what you want."
         )
     try:
+        machine = next((lock for lock in todo if lock.path.name != lk.REPO_LOCK_NAME), ctx.machine)
         for lock in todo:
-            _say_side_effects(ctx, lock, None if everything else keys, sign=sign_key is not None)
+            _say_side_effects(ctx, lock, machine.accepted.get(ctx.repo_key, {}) if machine else {}, sign=sign_key is not None)
             out.print(_save(lock, sign_key, who))
     except (SignError, CollectError) as e:
         raise _fail(str(e)) from e

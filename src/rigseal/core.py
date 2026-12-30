@@ -113,11 +113,15 @@ def load_ctx(home: Path, project: Path | None, errors: dict[str, str] | None = N
 
 def reread_machine(ctx: Ctx) -> None:
     """Take the machine lock as it is on disk now: an approve in another project may have written it since `ctx` was loaded.
-    The repo lock is what the person was shown, so a new one stops here."""
-    now = Ctx(ctx.home, ctx.project, ctx.items, ctx.current, lk.read_lock(ctx.repo.path, repo=True) if ctx.repo else None, lk.read_lock(lk.machine_lock_path(ctx.home)))
+    A repo lock other than the one the person was shown stops here, and so does a machine lock that is no longer trusted."""
+    repo = lk.read_lock(lk.repo_lock_path(ctx.project), repo=True) if ctx.project else None
+    machine = lk.read_lock(lk.machine_lock_path(ctx.home))
+    now = Ctx(ctx.home, ctx.project, ctx.items, ctx.current, repo, machine)
     distrust(now)
-    if now.repo != ctx.repo:
-        raise CollectError(f"{lk.REPO_LOCK_NAME} changed while you were looking at it. Nothing was approved: run it again")
+    trusted = ctx.machine and (ctx.machine.items or ctx.machine.projects or ctx.machine.accepted)
+    for path, changed in ((lk.repo_lock_path(ctx.project) if ctx.project else None, now.repo != ctx.repo), (lk.machine_lock_path(ctx.home), trusted and now.machine != machine)):
+        if changed:
+            raise CollectError(f"{path} changed while you were looking at it. Nothing was approved: run it again")
     ctx.machine = now.machine or ctx.machine
 
 

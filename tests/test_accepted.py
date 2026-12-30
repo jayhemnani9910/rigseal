@@ -683,3 +683,50 @@ def test_a_repo_lock_that_changes_during_the_prompt_is_not_written_over(env, tmp
     r = cli(home, project, "approve", "--no-sign")
     assert r.exit_code == 2 and "changed while" in r.output
     assert "claude-code/project/mcp/theirs" in json.loads((project / "rigseal.lock").read_text())["items"]
+
+
+def test_a_repo_lock_that_appears_during_the_prompt_is_not_written_over(env, tmp_path, monkeypatch):
+    home, project = env
+    (project / "rigseal.lock").unlink()
+    meanwhile(monkeypatch, lambda: author(tmp_path, "init", "--force", "--no-sign"))
+    r = cli(home, project, "approve", "--no-sign")
+    assert r.exit_code == 2 and "changed while" in r.output
+
+
+def test_a_machine_lock_refused_during_the_prompt_is_not_rebuilt_from_nothing(env, tmp_path, key, monkeypatch):
+    home, project = env
+    meanwhile(monkeypatch, lambda: signers(home / ".rigseal/allowed_signers", key))
+    before = (home / ".rigseal/machine.lock").read_text()
+    r = cli(home, project, "approve", "--key", str(key))
+    assert r.exit_code == 2 and "changed while" in r.output and (home / ".rigseal/machine.lock").read_text() == before
+
+
+def test_a_signature_over_an_approved_entry_with_a_newer_edit_needs_no_warning(two, key):
+    home, project = two
+    cli(home, project, "approve", "-y", "--no-sign")
+    servers(project, db="db-mcp2", evil="evil-mcp2")
+    r = cli(home, project, "approve", "db", "-y", "--key", str(key))
+    assert r.exit_code == 0 and "not approved here" not in r.output
+
+
+def test_signing_past_an_unreadable_config_names_what_you_have_not_approved(two, tmp_path, key):
+    home, project = two
+    write(project / ".cursor/mcp.json", json.dumps({"mcpServers": {"cur": {"command": "x"}}}))
+    author(tmp_path, "approve", "-y", "--no-sign")
+    write(project / ".cursor/mcp.json", "{")
+    servers(project, db="db-mcp2", evil="evil-mcp")
+    r = cli(home, project, "approve", "-y", "--key", str(key))
+    assert "not approved here" in r.output and "cursor/project/mcp/cur" in r.output
+
+
+def test_removing_the_last_local_item_in_a_worktree_drops_nothing_else(env, tmp_path):
+    home, project = env
+    for args in (["init", "-q"], ["add", "."], ["-c", "user.name=x", "commit", "-qm", "x"], ["worktree", "add", "-q", str(tmp_path / "w")]):
+        subprocess.run(["git", "-C", str(project), *args], check=True)
+    tree = tmp_path / "w"
+    write(tree / ".claude/settings.local.json", json.dumps({"env": {"A": "b"}}))
+    cli(home, tree, "approve", "-y", "--no-sign")
+    (tree / ".claude/settings.local.json").unlink()
+    r = cli(home, tree, "approve", "-y", "--no-sign")
+    assert "approved" in r.output or "wrote" in r.output
+    assert "other projects" not in r.output
