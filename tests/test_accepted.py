@@ -563,3 +563,76 @@ def test_another_agents_broken_config_is_not_called_a_signature_problem(env):
     payload = {"hook_event_name": "PreToolUse", "tool_name": "mcp__db__q", "cwd": str(project)}
     reply = run_hook("claude-code", home, json.dumps(payload).encode())[0]
     assert "deny" in reply and "codex" in reply and "ignature" not in reply
+
+
+# --- what a signature covers ------------------------------------------------------
+
+
+@pytest.fixture
+def two(env, tmp_path):
+    """A clone with two servers in an unsigned lock."""
+    home, project = env
+    servers(project, db="db-mcp", evil="evil-mcp")
+    author(tmp_path, "approve", "--no-sign", "-y")
+    return home, project
+
+
+def test_approving_one_item_does_not_sign_the_rest_of_a_teammates_lock(two, key):
+    home, project = two
+    assert cli(home, project, "approve", "db", "-y", "--key", str(key)).exit_code == 0
+    assert not (project / "rigseal.lock.sig").exists()
+    assert not denied(home, project) and denied(home, project, "evil")
+    assert cli(home, project, "approve", "-y", "--key", str(key)).exit_code == 0  # all of it, shown first
+    assert (project / "rigseal.lock.sig").exists() and not denied(home, project, "evil")
+
+
+def test_setup_with_a_key_does_not_sign_a_repo_lock_with_changes_waiting(two, tmp_path, key):
+    _, project = two
+    servers(project, db="db-mcp", evil="evil-mcp", new="new-mcp")
+    fresh = tmp_path / "fresh"
+    (fresh / ".claude").mkdir(parents=True)
+    r = cli(fresh, project, "setup", "-y", "--key", str(key))
+    assert r.exit_code == 0 and not (project / "rigseal.lock.sig").exists(), r.output
+
+
+def test_an_unreadable_config_keeps_an_untouched_lock_unsigned(two, key):
+    home, project = two
+    cli(home, project, "approve", "--no-sign", "-y")
+    write(project / ".mcp.json", "{")
+    cli(home, project, "approve", "-y", "--key", str(key))
+    assert not (project / "rigseal.lock.sig").exists()
+
+
+def test_signing_a_changed_lock_names_what_you_have_not_approved(two, key):
+    home, project = two
+    servers(project, db="db-mcp2", evil="evil-mcp")
+    r = cli(home, project, "approve", "db", "-y", "--key", str(key))
+    assert "not approved here" in r.output and "claude-code/project/mcp/evil" in r.output
+    assert denied(home, project, "evil")
+
+
+def test_gits_signer_list_does_not_make_me_sign_my_machine_lock(env, tmp_path, key):
+    home, project = env
+    signers(tmp_path / "git-signers", key)
+    write(tmp_path / "gitconfig", f'[user]\n\temail = me@example.com\n[gpg "ssh"]\n\tallowedSignersFile = {tmp_path / "git-signers"}\n')
+    r = cli(home, project, "approve", "-y", "--no-sign")
+    assert r.exit_code == 0 and "warning:" not in r.output
+    assert not denied(home, project) and cli(home, project, "check").exit_code == 0
+
+
+def test_replacing_a_refused_lock_says_what_it_drops(env, tmp_path, key):
+    home, project = env
+    other = tmp_path / "q"
+    (other / ".git").mkdir(parents=True)
+    servers(other, web="web-mcp")
+    cli(home, other, "approve", "-y", "--no-sign")
+    signers(home / ".rigseal/allowed_signers", key)
+    r = cli(home, project, "approve", "-y", "--key", str(key))
+    assert "other projects" in r.output and denied(home, other, "web")
+
+
+def test_replacing_a_refused_repo_lock_says_what_it_drops(two, key):
+    home, project = two
+    signers(project / ".rigseal/allowed_signers", key)
+    r = cli(home, project, "approve", "db", "-y", "--key", str(key))
+    assert "claude-code/project/mcp/evil" in r.output and "No longer in it" in r.output

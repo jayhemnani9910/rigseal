@@ -193,7 +193,7 @@ def lock_problems(ctx: Ctx, lock: lk.Lock, require: bool, allowed: Path | None =
     if not sig.exists():
         if lock.signed_by:
             return [f"{lock.path} says it is signed by {lock.signed_by} but {lock.sig_path.name} is missing"]
-        needed = signers.is_file() or named if project else signers.is_file()
+        needed = signers.is_file() or named if project else machine_list.is_file()  # git's own list is there for commits
         if require or needed:  # once signers are set up, unsigned is not ok
             fix = "" if project else f". {machine_list} exists, so it has to be: run `rigseal approve --key <your SSH key>`, or delete {machine_list} to stop signing"
             return [f"{lock.path} is not signed{fix}"]
