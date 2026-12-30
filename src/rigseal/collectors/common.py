@@ -156,7 +156,7 @@ def skill_dirs(agent: str, root: Path, scope: str, skip: tuple[str, ...] = (), k
     ]
 
 
-def _servers_in(path: Path) -> dict:
+def servers_in(path: Path) -> dict:
     """The servers in a .mcp.json-style file: under `mcpServers`, or the whole file when that wrapper is left out."""
     doc = read_json(path) or {}
     wrapped = doc.get("mcpServers")
@@ -171,12 +171,12 @@ def plugin_mcp(agent: str, plugin_dir: Path, plugin: str) -> list[Item]:
     manifest = plugin_dir / ".claude-plugin" / "plugin.json"
     declared = (read_json(manifest) or {}).get("mcpServers")
     root = plugin_dir / ".mcp.json"
-    found: dict[str, tuple[Path, object]] = {n: (root, c) for n, c in _servers_in(root).items()}
+    found: dict[str, tuple[Path, object]] = {n: (root, c) for n, c in servers_in(root).items()}
     for shape in declared if isinstance(declared, list) else [declared]:
         if isinstance(shape, dict):
             found.update({n: (manifest, c) for n, c in shape.items()})
         elif isinstance(shape, str) and shape.lower().endswith(".json"):
             path = (plugin_dir / shape).resolve()
             if path.is_relative_to(plugin_dir.resolve()):
-                found.update({n: (path, c) for n, c in _servers_in(path).items()})
+                found.update({n: (path, c) for n, c in servers_in(path).items()})
     return [mcp_item(agent, f"{plugin}:{n}", c, "plugin", where) for n, (where, c) in sorted(found.items())]

@@ -204,6 +204,50 @@ def gemini(payload: dict, found: list[Change], note: str | None, broken: str | N
     return None, 0
 
 
+# Agents whose config a hook has to be able to read. Copilot also loads .mcp.json, which is read as Claude Code's.
+LOADS = {"copilot": ("copilot-cli", "vscode", "claude-code")}
+
+
+def copilot_mcp_tool(payload: dict) -> bool:
+    """Copilot names MCP tools `<server>-<tool>`, VS Code's older agent `mcp_<server>_<tool>`. Built-in tools use neither."""
+    tool = str(payload.get("tool_name") or "")
+    return tool.startswith("mcp_") or "-" in tool or "/" in tool
+
+
+def copilot(payload: dict, found: list[Change], note: str | None, broken: str | None = None) -> tuple[dict | None, str | None, int]:
+    """(stdout JSON, stderr, exit code). Copilot and VS Code's older agent expect different JSON for a deny, and let the
+    call through when it isn't theirs. Exit code 2 with the reason on stderr denies in both."""
+    event = payload.get("hook_event_name")
+    note = show(note, 600) if note else None
+    if event == "SessionStart":
+        reply, _ = _session_start(found, note)
+        context = (reply or {}).get("hookSpecificOutput", {}).get("additionalContext")
+        return ({**reply, "additionalContext": context} if context else reply), None, 0
+    if event != "PreToolUse" or not copilot_mcp_tool(payload):
+        return None, None, 0
+    if broken:
+        return None, _unchecked_text(broken), 2
+    drifted = [c for c in found if (p := _parts(c.key))[2] == "mcp" and (p[0] in ("copilot-cli", "vscode") or p[:2] == ("claude-code", "project"))]
+    tool = str(payload["tool_name"])
+    if tool.startswith("mcp_"):  # the middle part is a name the server gives itself, so it can't be tied to a config entry
+        if drifted:
+            return None, f"{_deny_text(drifted[0])} VS Code doesn't say which server a call goes to, so all MCP calls wait for that.", 2
+        return None, None, 0
+    hit = next((c for c in drifted if _copilot_server(_parts(c.key)[3], tool)), None)
+    return (None, _deny_text(hit), 2) if hit else (None, None, 0)
+
+
+def _copilot_server(name: str, tool: str) -> bool:
+    """Whether a Copilot tool name can belong to this server. `a-b` with `c` and `a` with `b-c` look the same: both count."""
+    for n in {name, re.sub(r"#\d+$", "", name)}:
+        n = n.split(":", 1)[-1]  # a plugin's server is `<plugin>:<server>` here
+        if not n.isascii() and "xn--" in tool:
+            return True
+        if re.sub(r"[^a-z0-9_-]", "-", tool.lower()).startswith(re.sub(r"[^a-z0-9_-]", "-", n.lower()) + "-"):
+            return True
+    return False
+
+
 def cursor(payload: dict, found: list[Change], note: str | None, broken: str | None = None) -> Response:
     event = payload.get("hook_event_name")
     note = show(note, 600) if note else None

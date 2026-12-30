@@ -657,7 +657,7 @@ def scan(
 
 @app.command()
 def hook(
-    agent: Annotated[str, typer.Argument(help="claude-code, cursor, codex or gemini-cli")],
+    agent: Annotated[str, typer.Argument(help="claude-code, cursor, codex, gemini-cli or copilot")],
     home: HomeOpt = Path.home(),
 ) -> None:
     """Run as an agent hook: reads the hook's JSON on stdin, prints the agent's JSON reply. See README for setup."""
