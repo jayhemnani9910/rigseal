@@ -23,10 +23,10 @@ def ignored(path: Path) -> frozenset[str]:
     return once_per_scan(str(top), lambda: frozenset(os.path.normpath(top / p) for p in _git(top, args) or ()))
 
 
-def is_ignored(path: Path) -> bool:
-    """True if git ignores this file or a folder it lies in."""
+def is_ignored(path: Path, project: Path) -> bool:
+    """True if git ignores this file or a folder it lies in: in the project, or in a repo of its own inside it."""
     at = Path(os.path.realpath(path.parent), path.name)
-    return not ignored(path.parent).isdisjoint(map(str, (at, *at.parents)))
+    return any(not found.isdisjoint(map(str, (at, *at.parents))) for found in (ignored(project), ignored(path.parent)))
 
 
 def tracked(project: Path, *patterns: str) -> set[str]:

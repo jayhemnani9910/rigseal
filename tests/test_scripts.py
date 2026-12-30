@@ -110,6 +110,15 @@ def test_files_git_ignores_are_left_out(env):
     assert scripts(env) == {"claude-code/project/run"}
 
 
+def test_a_script_in_a_repo_of_its_own_that_the_project_ignores(env):
+    _, project = env
+    write(project / ".gitignore", "tools/\n")
+    write(project / "tools/srv/index.js", "x")
+    subprocess.run(["git", "init", "-q", str(project / "tools/srv")], check=True)
+    servers(env, a={"command": "node", "args": ["tools/srv/index.js"]})
+    assert scripts(env) == set()
+
+
 def test_a_script_linked_out_of_the_project_is_not_read(env, tmp_path):
     write(tmp_path / "secret.sh", "x")
     (env[1] / "a.sh").symlink_to(tmp_path / "secret.sh")

@@ -71,10 +71,16 @@ class World:
         self.content(folder, junk)
         if name == "self":
             (folder / ".gitignore").write_text("*\n!.gitignore\n")
+        elif name == "own" and self.maybe():  # cloned from somewhere, with rules of its own
+            git(folder, "init", "-q")
+            (folder / ".gitignore").write_text(IGNORE)
         if self.maybe():
             target = top / "common" / f"{len(self.loaded)}"
             self.file(target / "lib.py", self.loaded)
             self.file(target / "lib.log", junk)
+            if shared and self.maybe():
+                self.file(self.repo / "private/lib.py", self.quiet)
+                self.link(folder / "mine", self.repo / "private/lib.py") if junk is self.quiet else None
             self.link(folder / "lib", target if self.maybe() else target / "lib.py")
             if not (folder / "lib").is_dir():
                 self.loaded.remove(target / "lib.py")
@@ -129,6 +135,10 @@ class World:
         if self.maybe():
             git(self.repo, "add", "-A")
 
+    def gate(self) -> list[str]:
+        """The changed servers, as the MCP gate sees them: it reads config files only."""
+        return [c.key for c in drift(load_ctx(self.home, self.repo, files=False))[0] if "/mcp/" in c.key]
+
     def run(self, command: str, *args: str):
         return CliRunner().invoke(app, [command, *args, "--home", str(self.home), "-p", str(self.repo)])
 
@@ -149,9 +159,9 @@ def test_what_is_loaded_counts_and_nothing_else(tmp_path, monkeypatch, seed):
         assert world.run("check").exit_code == 1, f"not noticed: {path}"
         path.write_text(old)
     assert world.run("check").exit_code == 0
+    assert not world.gate()
     for path in world.servers:
         old = path.read_text()
         path.write_text(old.replace("node", "evil"))
-        found, _ = drift(load_ctx(world.home, world.repo, files=False))  # what the MCP gate goes by
-        assert any("/mcp/" in c.key for c in found), f"not noticed: {path}"
+        assert world.gate(), f"not noticed: {path}"
         path.write_text(old)
