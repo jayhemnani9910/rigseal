@@ -81,6 +81,19 @@ def public_key(key: Path) -> str:
     return out.stdout.strip()
 
 
+def listed_as(signers: Path, key: Path, who: str) -> str:
+    """The email under which `signers` has this key, if it doesn't list `who`: git's email can differ from repo to repo."""
+    try:
+        lines = [line.split() for line in signers.read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")]
+    except (OSError, UnicodeDecodeError):
+        return who
+    if any(who in line[0].split(",") for line in lines):
+        return who
+    public = public_key(key).split()[1:2]
+    names = [name for line in lines if public and public[0] in line for name in line[0].split(",") if not any(ch in name for ch in '*?!"')]
+    return names[0] if names else who
+
+
 def verify(path: Path, signer: str, allowed_signers: Path) -> None:
     """Raise SignError unless <path>.sig is a valid signature by `signer` listed in allowed_signers."""
     sig = path.with_name(path.name + ".sig")

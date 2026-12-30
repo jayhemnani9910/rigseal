@@ -99,11 +99,18 @@ def main_checkout(project: Path) -> str:
     return str(project)
 
 
+def current_folder() -> Path:
+    try:
+        return Path.cwd()
+    except FileNotFoundError:
+        raise CollectError("the folder you are in was deleted. Change to another one, or name the project with -p") from None
+
+
 def resolve_paths(home: Path, project: Path | None) -> tuple[Path, Path | None]:
     """Resolve paths. Without --project, the project is the repo around the current folder, as it is for the hooks.
     The project is None when it is the home folder itself, so user config isn't counted twice."""
     home = home.expanduser().resolve()
-    project = project_root(Path.cwd(), home) if project is None else project.resolve()
+    project = project_root(current_folder(), home) if project is None else project.resolve()
     return home, None if project == home else project
 
 
