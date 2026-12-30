@@ -122,7 +122,7 @@ Each skill, command, agent, rule and plugin also gets a capability summary (shel
 
 Per-file results are cached in `~/.cache/rigseal/` by file hash, so only new or changed files are read again.
 
-**How well do the rules work?** See [eval.md](eval.md): on MaliciousSkillBench's held-out test split, rules alone catch 2.7% of malicious skills at HIGH with 0.7% false alarms. Rules are a helper; the lock is the product.
+**How well do the rules work?** See [eval.md](eval.md): on MaliciousSkillBench's held-out test split, rules alone catch 2.7% of malicious skills at HIGH with no false alarm on its 545 benign ones. Rules are a helper; the lock is the product.
 
 `rigseal.lock` holds project-level items and is meant to be committed. The machine lock holds your user-level setup and stays on your laptop. In a fresh clone with no `rigseal.lock`, every project MCP server, skill and hook shows up as new. With one, they show up as not approved on this machine until you run `rigseal approve` there once. The same goes for entries a pull adds or changes later, signed or not.
 
