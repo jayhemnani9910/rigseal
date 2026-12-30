@@ -120,7 +120,8 @@ def one_scan(files: bool = True) -> Iterator[None]:
 
 def hash_tree(root: Path, ignore: frozenset[str] = frozenset()) -> Tree:
     """Hash every file under root, dotfiles included. Symlinks are recorded by target, not followed.
-    Names in `ignore` (files or folders) are skipped, for agent bookkeeping that changes every session."""
+    Names in `ignore` (files or folders) are skipped, for agent bookkeeping that changes every session.
+    One that starts with `/` is a path from root."""
     if not _files:
         return Tree("", [])
     if _scan is None:
@@ -137,6 +138,10 @@ def _hash_tree(root: Path, ignore: frozenset[str]) -> Tree:
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in ignore)
         base = Path(dirpath)
+        if ignore:
+            at = "/" / base.relative_to(root)
+            dirnames[:] = [d for d in dirnames if (at / d).as_posix() not in ignore]
+            filenames = [f for f in filenames if (at / f).as_posix() not in ignore]
         if ".git" in dirnames and not (base / ".git").is_symlink():
             # Noted, not hashed: no agent loads it, and a skill that is a git checkout would change with every fetch.
             dirnames.remove(".git")

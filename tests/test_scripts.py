@@ -211,3 +211,11 @@ def test_a_local_servers_cwd_in_my_home(env):
     server = {"command": "python", "args": ["w.py"], "cwd": "~/weather"}
     write(home / ".claude.json", {"projects": {str(project): {"mcpServers": {"w": server}}}})
     assert scripts(env) == {"claude-code/local/~/weather/w.py"}
+
+
+def test_the_same_file_name_in_two_folders_tracks_both(env):
+    _, project = env
+    write(project / "main.py", "x")
+    write(project / "srv/main.py", "x")
+    servers(env, a={"command": "uv", "args": ["--directory", "srv", "run", "main.py"]})
+    assert scripts(env) == {"claude-code/project/srv/main.py", "claude-code/project/main.py"}
