@@ -111,8 +111,9 @@ def _mcp(agent: str, path: Path, key: str, scope: str) -> list[Item]:
     servers, inputs = doc.get(key), doc.get("inputs")
     if agent == VSCODE and isinstance(servers, dict) and isinstance(inputs, list):
         # An input of this type runs a command of VS Code when a server that names it starts, so it is part of that server.
-        commands = {f"${{input:{i.get('id')}}}": i for i in inputs if isinstance(i, dict) and i.get("type") == "command"}
+        # One input can name another, so a server that names any counts with all of them.
+        commands = [i for i in inputs if isinstance(i, dict) and i.get("type") == "command"]
         for name, cfg in servers.items():
-            if isinstance(cfg, dict) and (used := [i for ref, i in commands.items() if ref in json.dumps(cfg, ensure_ascii=False)]):
-                servers = {**servers, name: {**cfg, "inputs": used}}
+            if commands and isinstance(cfg, dict) and "${input:" in json.dumps(cfg):
+                servers = {**servers, name: {**cfg, "inputs": commands}}
     return common.mcp_items(agent, servers, scope, path)

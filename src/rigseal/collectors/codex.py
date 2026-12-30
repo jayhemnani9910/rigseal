@@ -26,6 +26,8 @@ RISKY_CONFIG_KEYS = (
 # What Codex writes itself: looks, model choice, dismissed notices, which folders you trust (their config is read here anyway).
 COSMETIC_KEYS = ("model", "model_reasoning_effort", "model_reasoning_summary", "model_verbosity", "plan_mode_reasoning_effort", "service_tier", "personality", "tui", "notice", "projects")
 
+DESKTOP_KEYS = ("custom_file_handlers", "git-worktree-root", "defaultProjectParent", "projectlessWorkspaceRoot", "uninstall_codex_home")
+
 optional_file = partial(common.optional_file, AGENT)
 skill_dirs = partial(common.skill_dirs, AGENT)
 
@@ -66,8 +68,8 @@ def _config(path: Path, scope: str, items: list[Item]) -> dict | None:
         shown["hooks"] = {k: v for k, v in hooks.items() if k != "state"} | ({"state": off} if off else {})
         if not shown["hooks"]:
             del shown["hooks"]
-    if isinstance(desktop := data.get("desktop"), dict):  # the app's looks, but for two keys that start or place something
-        shown["desktop"] = {k: v for k, v in desktop.items() if k in ("custom_file_handlers", "git-worktree-root")}
+    if isinstance(desktop := data.get("desktop"), dict):  # the app's looks, but for the keys that start, place or remove something
+        shown["desktop"] = {k: v for k, v in desktop.items() if k in DESKTOP_KEYS}
         if not shown["desktop"]:
             del shown["desktop"]
     items.append(common.settings_item(AGENT, path, shown, scope, RISKY_CONFIG_KEYS, COSMETIC_KEYS))
