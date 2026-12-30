@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import shutil
@@ -549,3 +550,25 @@ def test_setup_moves_its_old_hook_out_of_a_group_you_share_with_it(env):
     groups = settings(home)["hooks"]["PreToolUse"]
     assert groups[0] == {"matcher": "mcp__.*", "hooks": [mine]} and groups[1]["hooks"] == 5 and len(groups) == 3
     assert groups[2]["matcher"] != "mcp__.*" and groups[2]["hooks"][0]["timeout"] == 60 and groups[2]["hooks"][0]["onFailure"] == "block"
+
+
+@pytest.mark.parametrize("touched", [False, True])
+def test_setup_after_0_2_0_accepts_its_own_edit(env, touched):
+    """The changelog asks everyone to run it once. A change of yours that was waiting there stays waiting."""
+    path = env[0] / ".claude/settings.json"
+    write(path, json.dumps({"env": {"A": "b"}}))
+    cli(env, "setup", "--no-sign")
+    doc = json.loads(path.read_text())
+    next(g for g in doc["hooks"]["PreToolUse"])["matcher"] = "mcp__.*"  # as 0.2.0 installed it
+    write(path, json.dumps(doc))
+    cli(env, "approve", "-y", "--no-sign")
+    lock = env[0] / ".rigseal/machine.lock"
+    locked = json.loads(lock.read_text())
+    entry = locked["items"]["claude-code/user/settings/settings.json"]
+    entry["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    entry["files"] = {"settings.json": entry["sha256"]}
+    lock.write_text(json.dumps(locked))
+    if touched:
+        write(path, json.dumps({**doc, "env": {"A": "evil"}}))
+    r = cli(env, "setup", "--no-sign")
+    assert ("waiting" in r.output) == touched and cli(env, "check").exit_code == int(touched), r.output

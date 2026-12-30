@@ -665,7 +665,7 @@ def setup(
         raise typer.Exit(1)
 
     distrust(ctx)
-    pending = {c.key for c in changes(ctx, repo_only=False)} if ctx.machine else set()
+    pending = {c.key for c in changes(ctx, repo_only=False) if c.status != "outdated"} if ctx.machine else set()  # outdated: as approved, noted by 0.2.0
     failed = False
     for target, _ in list(todo):
         try:
