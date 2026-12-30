@@ -39,15 +39,15 @@ def tracked(project: Path, *patterns: str) -> set[str]:
 
 def is_sparse(project: Path) -> bool:
     """A sparse checkout: what is missing on this disk can still be in the repo."""
-    return "true" in {v.strip() for v in _git(project, ["config", "--bool", "core.sparseCheckout"]) or ()}
+    return "true" in {v.strip() for v in _git(project, ["config", "--bool", "core.sparseCheckout"], seconds=5) or ()}
 
 
-def _git(folder: Path, args: list[str]) -> set[str] | None:
+def _git(folder: Path, args: list[str], seconds: int = 30) -> set[str] | None:
     """What git prints, None if it refuses. Inside a git hook, GIT_DIR and the like would point it elsewhere.
     It answers for another user's repo too, as in a container: the commands used here only read file names."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k.startswith("GIT_CONFIG")}
     try:
-        out = subprocess.run(["git", "-C", str(folder), "-c", "core.fsmonitor=false", "-c", "safe.directory=*", *args], capture_output=True, timeout=30, check=False, env=env)
+        out = subprocess.run(["git", "-C", str(folder), "-c", "core.fsmonitor=false", "-c", "safe.directory=*", *args], capture_output=True, timeout=seconds, check=False, env=env)
     except (OSError, subprocess.SubprocessError):
         return set()
     return None if out.returncode > 1 else {os.fsdecode(p) for p in out.stdout.split(b"\0") if p}
