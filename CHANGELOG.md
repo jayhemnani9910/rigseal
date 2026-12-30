@@ -26,7 +26,7 @@
 - A deleted skill no longer comes back as "added" because its `__pycache__` or an empty folder stayed.
 - More scripts are found: behind a hook that sets `cwd`, Devin's `.devin/hooks.v1.json`, Codex's `commandWindows`, inside `bash -c '...'`, and after a variable set in the same line. One named by an absolute path goes in your machine lock, so clones and CI agree. They show up as new once.
 - The advice for a merge conflict now also works when only `rigseal.lock.sig` conflicts, and the first `setup` in a clone names only the servers it allows and says what waits.
-- GitHub Action: names from a pull request can't act as commands in the job log, and with several locks in one repo (`working-directory`) each has its own comment, code scanning category and right file paths.
+- GitHub Action: names from a pull request can't act as commands in the job log, and with several locks in one repo (`working-directory`) each has its own comment, code scanning category and right file paths. On a pull request that is open while you upgrade, delete the old comment by hand.
 - More of Claude Code's settings that only change looks are no drift, nor is its `skills/.trash`.
 - A running Claude Code no longer makes its installed plugins look changed.
 - Fewer false alarms: a script's own `-c`/`-e` arguments, `cmd /c npx`, `irm ... | iex`, joined emoji, Persian text, local addresses, `uvx -p`, and every way to write `allowed-tools`.
