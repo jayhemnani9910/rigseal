@@ -17,7 +17,7 @@ rigseal check --repo --require-signature   # in CI: repo lock only, must be sign
 
 Commands look at the repo around the folder you are in (the nearest `.git` or `rigseal.lock` above it), as the hooks do. `-p` picks another folder.
 
-`rigseal scan` runs the rules on everything, approved or not, and exits 1 on any HIGH finding (`--fail-on medium|low|never` to change that). Low findings are hidden unless you pass `--all`. `diff` and `check` show the same findings on items that were added or changed. For a server they show the program, package, host and names of env values, before and after; for a settings file, which top-level keys changed. Values are never shown. A changed plugin shows file counts and any new capabilities; `rigseal diff --files` lists its files.
+`rigseal scan` runs the rules on everything, approved or not, and exits 1 on any HIGH finding (`--fail-on medium|low|never` to change that). Low findings are hidden unless you pass `--all`. It reads what your agents load, so to look at a skill somebody shares, copy its folder to `.claude/skills/<name>/` in an empty folder and run `rigseal scan -p <that folder>`. `diff` and `check` show the same findings on items that were added or changed. For a server they show the program, package, host and names of env values, before and after; for a settings file, which top-level keys changed. Values are never shown. A changed plugin shows file counts and any new capabilities; `rigseal diff --files` lists its files.
 
 ## Watch and hooks
 
@@ -193,7 +193,7 @@ Skill folders are hashed file by file, dotfiles included. Symlinked skills are l
 - Codex: in a git worktree, project hooks: Codex takes them from the main checkout, so run `rigseal check` there (Codex also asks you to trust a changed hook). `AGENTS.override.md`, `/etc/codex/`, files named in `agents.<name>.config_file`, `prompts/`, `agents/`, `AGENTS.md` in subfolders.
 - The file an MCP server's `envFile` names (VS Code, Cursor): the server entry is locked, the variables in that file are not.
 - Gemini CLI: `.gemini/settings.json` in a subfolder you start it from, `GEMINI.md` in subfolders, `.env` files, MCP servers declared inside agent files, system policies.
-- Devin: `~/.config/devin/{rules,workflows,hooks.v1.json}`, `.devin/AGENTS.md`, servers and plugins from Devin Cloud, `.devin` folders in subfolders, and what it imports from Zed, opencode and Kiro. rigseal has no hook for Devin: its docs don't say how a hook learns which MCP server a call goes to.
+- Devin: `~/.config/devin/{rules,workflows,hooks.v1.json}`, `.devin/AGENTS.md`, servers and plugins from Devin Cloud, plugins linked with `devin plugins install --local`, `.devin` folders in subfolders, and what it imports from Zed, opencode and Kiro. rigseal has no hook for Devin: its docs don't say how a hook learns which MCP server a call goes to.
 - Servers and plugins given on the command line: `claude --mcp-config`, `codex -c mcp_servers...`, `copilot --additional-mcp-config` and the like. A hook isn't told about them, so one that takes an approved server's name gets through.
 - Copilot CLI: language servers (`lsp-config.json`, `.github/lsp.json`) and `extensions/`, which also start programs; plugins from a marketplace that is a folder on your machine (it runs them from there), and servers declared only in the marketplace entry.
 - Copilot CLI, VS Code: MCP servers in `settings.json` or from extensions, Insiders, VSCodium and remote setups, MCP servers and hooks declared inside agent files, `.mcp.json` in subfolders, managed policy files.

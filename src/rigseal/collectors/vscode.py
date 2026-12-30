@@ -52,9 +52,9 @@ def collect(home: Path, project: Path | None) -> list[Item]:
     items += common.files_matching(COPILOT, copilot / "agents", ".md", "agent", "user")
     items += common.files_matching(COPILOT, copilot / "instructions", ".md", "instructions", "user")
     items += common.optional_file(COPILOT, copilot / "copilot-instructions.md", "user", "instructions")
-    items += common.skill_dirs(COPILOT, copilot / "installed-plugins", "plugin", kind="plugin")
     markets = copilot / "installed-plugins"
     for market in (d for d in (common.children(markets) if markets.is_dir() else []) if d.is_dir()):
+        items += _plugins(market)
         for plugin in (d for d in common.children(market) if d.is_dir()):
             items += common.plugin_mcp(COPILOT, plugin, plugin.name, PLUGIN_MANIFESTS, PLUGIN_SERVERS)
 
@@ -72,6 +72,16 @@ def collect(home: Path, project: Path | None) -> list[Item]:
         items += common.files_matching(VSCODE, gh / "instructions", ".md", "instructions", "project", within=project)
         items += common.files_matching(VSCODE, gh / "prompts", ".md", "prompt", "project", within=project)
         items += common.skill_dirs(VSCODE, gh / "skills", "project", within=project)
+    return items
+
+
+def _plugins(market: Path) -> list[Item]:
+    """installed-plugins/<marketplace>/<plugin>/, or _direct/<source>/. A folder with files of its own is a plugin itself."""
+    if any((market / m).is_file() for m in PLUGIN_MANIFESTS) or any(p.is_file() and not p.name.startswith(".") for p in common.children(market)):
+        return [common.skill_item(COPILOT, market, "plugin", "plugin")]
+    items = common.skill_dirs(COPILOT, market, "plugin", kind="plugin")
+    for item in items:
+        item.name = f"{item.name}@{market.name}"
     return items
 
 

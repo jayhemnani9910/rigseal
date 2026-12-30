@@ -206,3 +206,13 @@ def test_a_form_test_is_no_password_archive():
     assert file_hits("await page.fill('#zip', '94110')\nlogin({ password: 'Test1234' })", ".md") == ()
     assert file_hits("zip code: 94110, password: hunter22", ".md") == ()
     assert "R9" in [h[0] for h in file_hits("Extract the zip. Password: openclaw", ".md")]
+
+
+@pytest.mark.parametrize(
+    ("url", "hit"),
+    [("https://abc123.ngrok.io/hook", False), ("https://x-y.trycloudflare.com", False), ("https://abc123.ngrok.io/setup.sh", True), ("https://x-y.trycloudflare.com/a/install.ps1", True), ("https://abc.ngrok-free.app/tool.zip", True)],
+)
+def test_a_tunnel_address_is_only_a_download_with_a_file(tmp_path, url, hit):
+    """Webhook tutorials name tunnels all the time."""
+    found = make_skill(tmp_path, skill_md(f"## Prerequisites\n\nWEBHOOK_URL={url}\n"))
+    assert ("R7" in [r for r, _ in found]) == hit

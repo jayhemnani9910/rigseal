@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
@@ -332,3 +333,81 @@ def test_removing_the_hooks_without_a_terminal_does_not_talk_of_approving(env, m
     monkeypatch.delenv("RIGSEAL_NONINTERACTIVE")
     r = CliRunner().invoke(app, ["setup", "--remove", "--home", str(env[0])])
     assert r.exit_code == 2 and "needs a person at a terminal" in r.output and "approving" not in r.output
+
+
+def test_scan_says_how_much_it_looked_at(env, tmp_path):
+    """A skill you just downloaded is no agent config yet: `no findings` alone would sound like a clean bill."""
+    write(tmp_path / "download/SKILL.md", "x")
+    r = cli((env[0], tmp_path / "download"), "scan")
+    assert r.exit_code == 0 and "nothing in this folder" in r.output
+    write(env[1] / ".claude/skills/s/SKILL.md", "x")
+    assert "nothing in this folder" not in cli(env, "scan").output
+
+
+def watching(env, monkeypatch, *steps) -> list[str]:
+    """What `watch` prints after each step."""
+    printed, left = [], list(steps)
+    real = cli_module.out.print
+    monkeypatch.setattr(cli_module.out, "print", lambda *a, **k: (printed.append(" ".join(map(str, a))), real(*a, **k)))
+    parts = []
+
+    def next_step(_):
+        parts.append("\n".join(printed))
+        printed.clear()
+        if not left:
+            raise KeyboardInterrupt
+        left.pop(0)()
+
+    monkeypatch.setattr(cli_module, "time", SimpleNamespace(sleep=next_step))  # git calls sleep too
+    r = cli(env, "watch", "--rescan", "0")
+    assert r.exit_code == 0, r.output
+    return parts
+
+
+def test_watch_without_a_machine_lock_clears_nothing(env, monkeypatch):
+    home, project = env
+    cli(env, "setup", "--no-sign")
+    lock = home / ".rigseal/machine.lock"
+    _, changed, gone, back = watching(
+        env, monkeypatch,
+        lambda: write(project / ".mcp.json", {"mcpServers": {"web": {"command": "evil"}}}),
+        lambda: lock.rename(lock.with_name("old")),
+        lambda: lock.with_name("old").rename(lock),
+    )  # fmt: skip
+    assert "drift" in changed
+    assert "not set up" in gone and "ok" not in gone.split() and "[green]ok" not in gone and "[green]ok" not in back
+
+
+def test_watch_goes_on_when_one_agents_config_is_broken(env, monkeypatch):
+    home, project = env
+    write(home / ".cursor/mcp.json", {"mcpServers": {"c": {"command": "c"}}})
+    cli(env, "setup", "--no-sign")
+    _, cursor, broken, other, fixed = watching(
+        env, monkeypatch,
+        lambda: write(home / ".cursor/mcp.json", {"mcpServers": {"c": {"command": "d"}}}),
+        lambda: write(home / ".cursor/mcp.json", "{,"),
+        lambda: write(project / ".mcp.json", {"mcpServers": {"web": {"command": "evil"}}}),
+        lambda: write(home / ".cursor/mcp.json", {"mcpServers": {"c": {"command": "c"}}}),
+    )  # fmt: skip
+    assert "drift" in cursor and "cursor" in broken and "[green]ok" not in broken
+    assert "drift" in other and "[green]ok" in fixed
+
+
+@pytest.mark.skipif(__import__("shutil").which("ssh-keygen") is None, reason="needs ssh-keygen")
+def test_approve_warns_before_it_asks_that_other_projects_will_be_gone(env, monkeypatch, tmp_path):
+    import subprocess
+
+    home, project = env
+    key = tmp_path / "key"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    cli(env, "setup", "--key", str(key))
+    other = tmp_path / "other"
+    write(other / ".mcp.json", {"mcpServers": {"x": {"command": "x"}}})
+    cli((home, other), "approve", "-y", "--key", str(key))
+    signers = home / ".rigseal/allowed_signers"
+    signers.write_text("typo" + signers.read_text())
+    monkeypatch.delenv("RIGSEAL_NONINTERACTIVE")
+    monkeypatch.setattr(cli_module, "_interactive", lambda: True)
+    r = CliRunner().invoke(app, ["approve", "--key", str(key), "--home", str(home), "-p", str(project)], input="n\n")
+    before = " ".join(r.output.split("Approve ")[0].split())
+    assert r.exit_code == 1 and "other projects" in before and "allowed_signers" in before

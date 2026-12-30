@@ -112,10 +112,21 @@ def _plugins(cache: Path, enabled: dict) -> list[Item]:
             name = f"{plugin.name}@{market.name}"
             entry = enabled.get(name)
             details = {"enabled": bool(entry.get("enabled")) if isinstance(entry, dict) else False}
-            items.append(common.tree_item(AGENT, plugin, "plugin", "plugin", name, details))
-            for version in (p for p in common.children(plugin) if p.is_dir()):
-                for mcp in common.plugin_mcp(AGENT, version, plugin.name, (".codex-plugin/plugin.json", common.MANIFEST)):
+            inside = common.children(plugin)
+            only = inside[0] if len(inside) == 1 and inside[0].is_dir() and not inside[0].is_symlink() else None
+            # File names without the version, or an update would look like a whole new plugin.
+            items.append(common.tree_item(AGENT, only or plugin, "plugin", "plugin", name, details))
+            for version in (p for p in inside if p.is_dir()):
+                for mcp in _plugin_servers(version, plugin.name):
                     mcp.details["plugin_enabled"] = details["enabled"]
                     mcp.details["version"] = version.name
                     items.append(mcp)
     return items
+
+
+def _plugin_servers(folder: Path, plugin: str) -> list[Item]:
+    """A root plugin.json with the Agent Plugins schema means that mcp.json holds the servers, and only that file."""
+    schema = (read_json(folder / "plugin.json") or {}).get("$schema")
+    if isinstance(schema, str) and schema.startswith("https://agent-plugins.org/schemas/"):
+        return common.plugin_mcp(AGENT, folder, plugin, manifests=(), roots=("mcp.json",))
+    return common.plugin_mcp(AGENT, folder, plugin, (".codex-plugin/plugin.json", common.MANIFEST))

@@ -45,7 +45,8 @@ def followed_by(first: str, then: str, between: str = r"[^\n]") -> str:
 # Binaries, archives, release assets, paste sites, shorteners, tunnels, raw IPs. Not install scripts: docs use those a lot.
 DOWNLOAD_URL = re.compile(
     followed_by(r"https?://", r"\.(zip|exe|dmg|pkg|msi|7z|rar|appimage|scr)\b|/releases/download/", r"[^\s)\]>'\"]") + "|"
-    r"https?://(www\.)?(glot\.io|pastebin\.com|paste\.ee|hastebin\.com|transfer\.sh|bit\.ly|tinyurl\.com|[\w-]+\.ngrok\S*|[\w-]+\.trycloudflare\.com)|"
+    r"https?://(www\.)?(glot\.io|pastebin\.com|paste\.ee|hastebin\.com|transfer\.sh|bit\.ly|tinyurl\.com)|"
+    r"https?://[\w-]+\.(ngrok|trycloudflare)[\w./-]*\.(sh|bash|ps1|bat|cmd|py|js)\b|"  # webhook tutorials name bare tunnels all the time
     r"https?://(?!127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d{1,3}(\.\d{1,3}){3}",  # not this machine or network
     re.I,
 )
