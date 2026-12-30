@@ -602,3 +602,13 @@ def test_one_settings_file_it_cannot_rewrite_does_not_stop_the_others(env, odd):
     assert (home / ".rigseal/machine.lock").exists()
     again = cli(env, "setup", "--no-sign")
     assert again.exit_code == 2 and "Add the hooks by hand" in " ".join(again.output.split())
+
+
+@pytest.mark.parametrize("text", ['{"hooks": []}', "{broken", '{"hooks": {"PreToolUse": {}}}'])
+def test_a_settings_file_in_an_unknown_form_is_skipped_too(env, text):
+    home, _ = env
+    write(home / ".claude/settings.json", text)
+    (home / ".cursor").mkdir(exist_ok=True)
+    r = cli(env, "setup", "--no-sign")
+    assert r.exit_code == 2 and "skipped claude-code" in r.output and "hooks on for cursor" in r.output, r.output
+    assert (home / ".claude/settings.json").read_text() == text and (home / ".rigseal/machine.lock").exists()
