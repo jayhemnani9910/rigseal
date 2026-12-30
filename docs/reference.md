@@ -156,14 +156,15 @@ In a project, symlinks that leave the repo are recorded but not followed (R12). 
 | Copilot CLI, VS Code | VS Code user `mcp.json` (every profile) + `prompts/` (Linux, macOS and Windows paths), `.vscode/mcp.json`; `.github/`: `mcp.json`, `hooks/*.json`, `copilot/settings{,.local}.json`, `copilot-instructions.md`, `instructions/`, `prompts/`, `skills/`, `agents/`; `~/.copilot/` (or `$COPILOT_HOME`): `mcp-config.json`, `settings.json`, `hooks/*.json`, `skills/`, `agents/`, `instructions/`, `copilot-instructions.md`, `installed-plugins/` and their servers; `.copilot/mcp-config.json`, `.copilot/skills/` |
 | Shared | `~/.agents/skills/*/`, `.agents/skills/*/` |
 
+Scripts that a command names are tracked too: in MCP servers (`command`, `args`), hooks, `statusLine`, `apiKeyHelper` and Codex `notify`. A script is a file with a script suffix (`.py`, `.js`, `.sh`, ...) or a `#!` line, inside the project for the project's config, or inside your home folder for your own. Files git ignores, such as build output, are left out. A changed script is reported by session start, `diff` and `check`; calls to its server are not denied.
+
 Skill folders are hashed file by file, dotfiles included. Symlinked skills are listed under each agent that loads them, with the link target shown. JSON files with comments (VS Code, Copilot) are read too.
 
 <a id="not-read-yet"></a>**Not read yet.** A change in any of these is not seen. Each one is a good first contribution:
 
-- The code behind an MCP server: the script or package its command runs. Only the config entry is hashed.
-- Scripts that settings point to: hook commands, status line, `apiKeyHelper`.
+- The package or compiled program behind an MCP server, and what a tracked script imports or calls.
 - Claude Code: `CLAUDE.md` in parent folders and subfolders and the files it imports with `@`, output styles, `.mcp.json` in parent folders, MCP servers declared inside agent files, packaged server bundles (`.mcpb`), managed (enterprise) settings, and the home folder when it is the project.
-- Cursor: `agents/`, `commands/`, plugins, hook scripts, rules in subfolders.
+- Cursor: `agents/`, `commands/`, plugins, rules in subfolders.
 - Codex: `AGENTS.override.md`, `prompts/`, `agents/`, `AGENTS.md` in subfolders.
 - Gemini CLI: `.gemini/settings.json` in a subfolder you start it from, `GEMINI.md` in subfolders, `.env` files, MCP servers declared inside agent files, system policies.
 - Devin: servers and plugins from Devin Cloud, `.devin` folders in subfolders, and what it imports from Zed, opencode and Kiro. rigseal has no hook for Devin: its docs don't say how a hook learns which MCP server a call goes to.

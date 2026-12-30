@@ -16,6 +16,7 @@ from rigseal import lock as lk
 from rigseal.cache import Cache, cache_path
 from rigseal.capabilities import enrich
 from rigseal.collectors import AGENTS_OF, COLLECTORS
+from rigseal.collectors.scripts import script_items
 from rigseal.model import CollectError, Item, one_scan
 from rigseal.signing import SignError
 
@@ -37,6 +38,7 @@ def inventory(home: Path, project: Path | None, errors: dict[str, str] | None = 
                     raise
                 errors.update(dict.fromkeys(AGENTS_OF[collect], str(e) or type(e).__name__))
     if files:
+        items += script_items(items, home, project)
         cache = Cache(cache_path(home))
         enrich(items, cache)
         cache.save()
