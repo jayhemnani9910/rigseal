@@ -751,7 +751,7 @@ def scan(
         counts = {s: sum(f.severity == s for f in findings) for s in rules.SEVERITIES}
         hidden = " (low hidden, --all shows them)" if len(shown) < len(findings) else ""
         out.print(", ".join(f"{n} {s}" for s, n in counts.items()) + hidden if findings else "no findings")
-        if proj and not any(i.scope in ("project", "local") for i in items):
+        if proj and not errors and not any(i.scope in ("project", "local") for i in items):
             out.print(f"nothing in this folder is where an agent loads it from ({safe(proj)}), so only your own config was scanned.")
     if errors:
         raise typer.Exit(2)
@@ -805,7 +805,8 @@ def watch(
         # What can't be compared right now is neither approved nor reverted.
         kept = [c for c in last.found if ctx.machine is None or c.key.split("/", 1)[0] in errors]
         found, shas = [*found, *kept], shas | {c.key: last.shas.get(c.key) for c in kept}
-        paths = wt.watched_paths(ctx.items, locks + (last.paths if errors else []))
+        # A broken config is no item, so its file isn't watched. Broken from the start: look every time until it is fixed.
+        paths = [] if errors and not last.paths else wt.watched_paths(ctx.items, locks + (last.paths if errors else []))
         state["ctx"], state["result"] = ctx, wt.Result(paths, found, shas)
         return state["result"]
 

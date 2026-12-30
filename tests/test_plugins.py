@@ -378,12 +378,20 @@ def test_a_codex_plugin_update_is_one_change_that_names_the_file(env):
     cache = env[0] / ".codex/plugins/cache/mk/p"
     write(cache / "1.0/.mcp.json", servers(db="node"))
     write(cache / "1.0/skills/s/SKILL.md", "x")
+    write(cache / ".codex-remote-plugin-install.json", "{}")  # Codex's receipt for plugins from its catalog
     cli(env, "init", "--no-sign")
     (cache / "1.0").rename(cache / "2.0")  # Codex names the folder after the version, or the commit of the whole marketplace
     assert cli(env, "check").exit_code == 0
     write(cache / "2.0/skills/s/SKILL.md", "y")
     r = cli(env, "check")
     assert "1 change(s)" in r.output and "skills/s/SKILL.md" in cli(env, "diff", "--files").output and "gone" not in cli(env, "diff").output
+
+
+def test_a_copilot_plugin_without_a_marketplace_folder(env):
+    root = env[0] / ".copilot/installed-plugins/flat"
+    write(root / "skills/s/SKILL.md", "x")
+    write(root / ".mcp.json", servers(db="node"))
+    assert {i.name for i in vscode.collect(*env) if i.kind == "plugin"} == {"flat"}
 
 
 def test_each_copilot_plugin_is_an_item_of_its_own(env):

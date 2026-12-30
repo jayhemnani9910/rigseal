@@ -342,9 +342,12 @@ def test_scan_says_how_much_it_looked_at(env, tmp_path):
     assert r.exit_code == 0 and "nothing in this folder" in r.output
     write(env[1] / ".claude/skills/s/SKILL.md", "x")
     assert "nothing in this folder" not in cli(env, "scan").output
+    write(tmp_path / "broken/.mcp.json", "{,")
+    r = cli((env[0], tmp_path / "broken"), "scan")
+    assert r.exit_code == 2 and "nothing in this folder" not in r.output
 
 
-def watching(env, monkeypatch, *steps) -> list[str]:
+def watching(env, monkeypatch, *steps, rescan="0") -> list[str]:
     """What `watch` prints after each step."""
     printed, left = [], list(steps)
     real = cli_module.out.print
@@ -359,7 +362,7 @@ def watching(env, monkeypatch, *steps) -> list[str]:
         left.pop(0)()
 
     monkeypatch.setattr(cli_module, "time", SimpleNamespace(sleep=next_step))  # git calls sleep too
-    r = cli(env, "watch", "--rescan", "0")
+    r = cli(env, "watch", "--rescan", rescan)
     assert r.exit_code == 0, r.output
     return parts
 
@@ -376,6 +379,16 @@ def test_watch_without_a_machine_lock_clears_nothing(env, monkeypatch):
     )  # fmt: skip
     assert "drift" in changed
     assert "not set up" in gone and "ok" not in gone.split() and "[green]ok" not in gone and "[green]ok" not in back
+
+
+def test_watch_started_with_a_broken_config_sees_the_fix_at_once(env, monkeypatch):
+    home, _ = env
+    write(home / ".cursor/mcp.json", {"mcpServers": {"c": {"command": "c"}}})
+    cli(env, "setup", "--no-sign")
+    write(home / ".cursor/mcp.json", "{,")
+    fix = lambda: write(home / ".cursor/mcp.json", {"mcpServers": {"c": {"command": "evil"}}})  # noqa: E731
+    _, fixed = watching(env, monkeypatch, fix, rescan="30")
+    assert "drift" in fixed
 
 
 def test_watch_goes_on_when_one_agents_config_is_broken(env, monkeypatch):
