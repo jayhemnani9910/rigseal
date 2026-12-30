@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import quote
 
 from rigseal import __version__
 from rigseal.hooks import STATUS
-from rigseal.lock import Change, item_key
+from rigseal.lock import REPO_LOCK_NAME, Change, item_key
 from rigseal.model import Finding, Item
 
 RULES = {
@@ -37,10 +38,10 @@ def _uri(path: str, file: str | None, project: Path | None) -> str:
         p = p / file
     if project is not None:
         try:
-            return p.resolve().relative_to(project.resolve()).as_posix()
+            return quote(p.resolve().relative_to(project.resolve()).as_posix())
         except ValueError:
             pass
-    return p.as_uri() if p.is_absolute() else p.as_posix()
+    return p.as_uri() if p.is_absolute() else quote(p.as_posix())
 
 
 def _location(uri: str) -> dict:
@@ -78,7 +79,7 @@ def report(
             }
         )
     for problem in signature_problems or []:
-        results.append({"ruleId": "SIGNATURE", "level": "error", "message": {"text": problem}, "locations": []})
+        results.append({"ruleId": "SIGNATURE", "level": "error", "message": {"text": problem}, "locations": [_location(REPO_LOCK_NAME)]})
     used = sorted({r["ruleId"] for r in results}, key=lambda r: (r[1:].isdigit(), int(r[1:]) if r[1:].isdigit() else 0, r))
     return {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",

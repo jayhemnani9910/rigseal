@@ -291,11 +291,11 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
     """Answer one agent hook from its raw stdin. Returns (stdout, stderr, exit code). Never raises: a failed check
     must not open the gate."""
     try:
-        payload = json.loads(raw or b"{}")
+        payload = json.loads(raw or b"{}")  # empty: a person ran it by hand
+        if not isinstance(payload, dict):
+            raise ValueError
     except (ValueError, RecursionError):  # also bytes that aren't text. Nothing can be checked; exit code 2 blocks
         return None, "rigseal: could not read the hook input, so nothing was checked.", 2
-    if not isinstance(payload, dict):
-        payload = {}
     if agent == "copilot" and payload.get("hook_event_name") == "PreToolUse" and not hooks.copilot_mcp_tool(payload):
         return None, None, 0  # VS Code runs the hook before every tool, not only MCP calls
     errors: dict[str, str] = {}

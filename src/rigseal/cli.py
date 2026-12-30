@@ -715,7 +715,7 @@ def hook(
     agent: Annotated[str, typer.Argument(help="claude-code, cursor, codex, gemini-cli or copilot")],
     home: HomeOpt = Path.home(),
 ) -> None:
-    """Run as an agent hook: reads the hook's JSON on stdin, prints the agent's JSON reply. See README for setup."""
+    """Run as an agent hook: reads the hook's JSON on stdin, prints the agent's JSON reply. `rigseal setup` adds it."""
     if agent not in AGENTS:
         raise _fail(f"agent must be one of: {', '.join(AGENTS)}")
     reply, problem, code = run_hook(agent, home, sys.stdin.buffer.read())

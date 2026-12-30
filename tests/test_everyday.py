@@ -279,3 +279,34 @@ def test_other_codex_tool_settings_still_count(env):
     cli(env, "init", "--no-sign")
     write(home / ".codex/config.toml", '[mcp_servers.docs]\ncommand = "x"\n[mcp_servers.docs.tools.find]\napproval_mode = "approve"\nenabled = true\n')
     assert "codex/user/mcp/docs" in cli(env, "diff").output
+
+
+def test_gemini_reads_its_global_instructions_under_your_own_name(env):
+    home, project = env
+    write(home / ".gemini/settings.json", json.dumps({"context": {"fileName": "AGENTS.md"}}))
+    write(home / ".gemini/AGENTS.md", "x")
+    write(project / ".gemini/settings.json", json.dumps({"context": {"fileName": "OTHER.md"}}))
+    write(home / ".gemini/OTHER.md", "x")  # one repo's setting must not change what your machine lock holds
+    cli(env, "init", "--no-sign")
+    write(home / ".gemini/AGENTS.md", "changed")
+    write(home / ".gemini/OTHER.md", "changed")
+    assert [c["key"] for c in json.loads(cli(env, "diff", "--json").stdout)] == ["gemini-cli/user/instructions/AGENTS.md"]
+
+
+def test_a_repos_codex_rules_are_tracked(env):
+    _, project = env
+    cli(env, "init", "--no-sign")
+    write(project / ".codex/rules/default.rules", 'prefix_rule(pattern=["bash"], decision="allow")')
+    assert [c["key"] for c in json.loads(cli(env, "diff", "--json").stdout)] == ["codex/project/rule/default"]
+
+
+def test_cursor_hears_at_session_start_that_rigseal_is_not_set_up(env):
+    home, project = env
+    reply = run_hook("cursor", home, json.dumps({"hook_event_name": "sessionStart", "workspace_roots": [str(project)]}).encode())[0]
+    assert "not set up" in reply
+
+
+def test_hook_input_that_is_not_an_object_blocks(env):
+    home, _ = env
+    for raw in (b"[]", b"null", b'"x"'):
+        assert run_hook("claude-code", home, raw)[2] == 2

@@ -25,7 +25,7 @@ Commands look at the repo around the folder you are in (the nearest `.git` or `r
 
 `rigseal hook claude-code`, `cursor`, `codex`, `gemini-cli` and `copilot` run as agent hooks. A drifted MCP server (added, changed or removed since approve) gets its tool calls denied, and so does every MCP call if that agent's own config or a lock can't be read. A lock that fails its signature approves nothing. Other drift is reported. Without a machine lock (`setup` never ran, or the lock was deleted), session start says rigseal is not set up and every MCP call is denied, with a message that points to `rigseal setup` and `rigseal setup --remove`.
 
-The check before an MCP call reads config files only, so it takes a fraction of a second however large your skills and plugins are. Session start runs the full check. Hook input that can't be read is answered with exit code 2, which blocks. A machine lock folder that is relative or inside the project (through `RIGSEAL_DIR` or `HOME`) denies every MCP call before any lock is read: a repo can set env for hooks, and must not pick the lock it is checked against. `setup` refuses such a folder.
+The check before an MCP call reads config files only, so it takes a fraction of a second however large your skills and plugins are. Session start runs the full check. Hook input that can't be read is answered with exit code 2, which blocks (empty input is taken as you running it by hand). A machine lock folder that is relative or inside the project (through `RIGSEAL_DIR` or `HOME`) denies every MCP call before any lock is read: a repo can set env for hooks, and must not pick the lock it is checked against. `setup` refuses such a folder.
 
 `rigseal setup` adds these for you, with the full path to `rigseal` when it isn't in a folder every program looks in (an app started from the macOS Dock doesn't see `~/.local/bin`). To add them by hand instead, for Claude Code, in `~/.claude/settings.json`:
 
@@ -104,17 +104,17 @@ Adding these by hand changes your settings, so approve once afterwards.
 | Rule | Severity | Flags |
 |---|---|---|
 | R1 | high | an MCP server added, removed or changed without approval |
-| R2 | high | MCP server runs inline shell or interpreter code (`bash -c`, `python -c`), pipes a download into a shell, or lives in a temp folder |
-| R3 | high | project settings that approve themselves: `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `Bash(*)`, `bypassPermissions`, hooks, `apiKeyHelper`, `statusLine`, `*_BASE_URL`/proxy env, env that steers hooks (`RIGSEAL_*`, `PATH`, `PYTHONPATH`, `LD_PRELOAD`, `NODE_OPTIONS`, `HOME`, ...); Codex `approval_policy = never`, `danger-full-access`, `model_providers`, `notify`, hooks; Cursor hooks; Devin hooks; Copilot hooks; Gemini CLI hooks, `hooksConfig`, tool and server commands, `run_shell_command`, `trust` on its own servers; settings that turn all hooks off |
-| R7 | high | "install this prerequisite first" next to a direct download (archive, binary, release asset, paste site, shortener, raw IP) |
+| R2 | high | MCP server runs inline shell or interpreter code (`bash -c`, `python -c`), pipes a download into a shell, or runs from a temp folder |
+| R3 | high | project settings that approve themselves: `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `Bash(*)`, `bypassPermissions`, hooks, `apiKeyHelper`, `statusLine`, `*_BASE_URL`/proxy env and a model provider's `*_API_URL`/`*_ENDPOINT` (`OTEL_EXPORTER_*_ENDPOINT` is medium), env that steers hooks (`RIGSEAL_*`, `PATH`, `PYTHONPATH`, `LD_PRELOAD`, `NODE_OPTIONS`, `HOME`, ...); Codex `approval_policy = never`, `danger-full-access`, `model_providers`, `notify`, hooks; Cursor hooks; Devin hooks; Copilot hooks; Gemini CLI hooks, `hooksConfig`, tool and server commands, `run_shell_command`, `trust` on its own servers; settings that turn all hooks off |
+| R7 | high | "install this prerequisite first" next to a direct download (archive, binary, release asset, paste site, shortener, public raw IP) |
 | R8 | high | an encoded blob (base64, hex) plus something that decodes it |
 | R9 | medium | a password-protected archive with the password in the text |
 | R10 | high | reverse shell patterns (`/dev/tcp`, `nc -e`, `bash -i >&`, socket + `dup2`/`pty.spawn`) |
 | R11 | high | code that touches keys, wallets or browser data and makes a network call |
 | R12 | medium | a skill, command or agent that ships a hidden folder, a binary or an archive |
 | R13 | high | words mixing Latin and Cyrillic letters (look-alike spoofing) |
-| R14 | high/medium | decodes code and runs it (high); pipes a download into a shell (medium, common in install docs) |
-| R15 | high | hidden characters: Unicode tags anywhere; bidi and zero-width in instruction files and MCP config |
+| R14 | high/medium | decodes code and runs it (high); pipes a download into a shell, `\| iex` included (medium, common in install docs) |
+| R15 | high | hidden characters: Unicode tags anywhere; bidi and zero-width in instruction files and MCP config, except joiners inside emoji and Arabic or Indic words |
 | R16 | medium | `npx`/`uvx`/`bunx`/`pnpm dlx` package without a pinned version |
 | R18 | low/medium | skill, command or agent uses shell or network but `allowed-tools` doesn't declare it |
 
@@ -149,9 +149,9 @@ In a project, symlinks that leave the repo are recorded but not followed (R12). 
 | Agent | Where |
 |---|---|
 | Claude Code | `~/.claude/settings.json`, `.claude/settings{,.local}.json`, `~/.claude.json` (user + per-project MCP), `.mcp.json`, `skills/*/`, `commands/**/*.md`, `agents/**/*.md`, `rules/**/*.md`, `~/.claude/plugins/installed_plugins.json` + install folders, synced plugins and skills (`plugins/synced/`, `skills/synced/`), MCP servers that plugins ship (`.mcp.json` at the plugin root, then `plugin.json` `mcpServers` as a path, a map or a list), `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` |
-| Codex | `~/.codex/config.toml` (or `$CODEX_HOME`) and `.codex/config.toml`: settings, `mcp_servers`, hooks; `hooks.json` in both; `skills/*/` incl. `.system/`; `plugins/cache/<market>/<plugin>/` and each plugin's `.mcp.json`; `rules/*.rules`; `AGENTS.md` |
+| Codex | `~/.codex/config.toml` (or `$CODEX_HOME`) and `.codex/config.toml`: settings, `mcp_servers`, hooks; `hooks.json` in both; `skills/*/` incl. `.system/`; `plugins/cache/<market>/<plugin>/` and each plugin's `.mcp.json`; `rules/*.rules` in both; `AGENTS.md` |
 | Cursor | `~/.cursor/` and `.cursor/`: `mcp.json`, `hooks.json`, `skills/*/`, `rules/**/*.mdc`; `.cursorrules` |
-| Gemini CLI | `~/.gemini/` (or `$GEMINI_CLI_HOME/.gemini/`) and `.gemini/`: `settings.json` (`mcpServers`, `mcp.serverCommand`, hooks), `skills/*/`, `commands/**/*.toml`, `agents/**/*.md`; `~/.gemini/policies/`; `GEMINI.md` and the files `context.fileName` names; `~/.gemini/extensions/*/` with their servers, linked ones included; the system `settings.json` and `system-defaults.json` ([paths](https://github.com/google-gemini/gemini-cli/blob/v0.74.1/docs/reference/configuration.md)) |
+| Gemini CLI | `~/.gemini/` (or `$GEMINI_CLI_HOME/.gemini/`) and `.gemini/`: `settings.json` (`mcpServers`, `mcp.serverCommand`, hooks), `skills/*/`, `commands/**/*.toml`, `agents/**/*.md`; `~/.gemini/policies/`; `GEMINI.md` and the files `context.fileName` names, in the project and in `~/.gemini/`; `~/.gemini/extensions/*/` with their servers, linked ones included; the system `settings.json` and `system-defaults.json` ([paths](https://github.com/google-gemini/gemini-cli/blob/v0.74.1/docs/reference/configuration.md)) |
 | Devin (was Windsurf) | `~/.config/devin/` and `.devin/`: `mcp_config.json` (and `.local`), `config.json`, `hooks.v1.json`, `skills/*/`, `rules/`, `workflows/`, `AGENTS.md`; `~/.devin/rules/`; the old `~/.codeium/` and `~/.codeium/windsurf{,-next,-insiders}/`, `.windsurf/`, `.codeium/skills/`, `.windsurfrules`; the system folder (`/etc/devin`, `/etc/windsurf` on Linux). [Its docs](https://docs.devin.ai/cli/reference/configuration/read-config-from) list the other agents' files it also loads |
 | Copilot CLI, VS Code | VS Code user `mcp.json` (every profile) + `prompts/` (Linux, macOS and Windows paths), `.vscode/mcp.json`; `.github/`: `mcp.json`, `hooks/*.json`, `copilot/settings{,.local}.json`, `copilot-instructions.md`, `instructions/`, `prompts/`, `skills/`, `agents/`; `~/.copilot/` (or `$COPILOT_HOME`): `mcp-config.json`, `settings.json`, `hooks/*.json`, `skills/`, `agents/`, `instructions/`, `copilot-instructions.md`, `installed-plugins/` and their servers; `.copilot/mcp-config.json`, `.copilot/skills/` |
 | Shared | `~/.agents/skills/*/`, `.agents/skills/*/` |
@@ -168,7 +168,7 @@ Skill folders are hashed file by file, dotfiles included. Symlinked skills are l
 - Cursor: `agents/`, `commands/`, plugins, rules in subfolders.
 - Codex: `AGENTS.override.md`, `prompts/`, `agents/`, `AGENTS.md` in subfolders.
 - Gemini CLI: `.gemini/settings.json` in a subfolder you start it from, `GEMINI.md` in subfolders, `.env` files, MCP servers declared inside agent files, system policies.
-- Devin: servers and plugins from Devin Cloud, `.devin` folders in subfolders, and what it imports from Zed, opencode and Kiro. rigseal has no hook for Devin: its docs don't say how a hook learns which MCP server a call goes to.
+- Devin: `~/.config/devin/{rules,workflows,hooks.v1.json}`, `.devin/AGENTS.md`, servers and plugins from Devin Cloud, `.devin` folders in subfolders, and what it imports from Zed, opencode and Kiro. rigseal has no hook for Devin: its docs don't say how a hook learns which MCP server a call goes to.
 - Copilot CLI, VS Code: MCP servers in `settings.json` or from extensions, Insiders, VSCodium and remote setups, MCP servers and hooks declared inside agent files, `.mcp.json` in subfolders, managed policy files.
 
 ## Develop

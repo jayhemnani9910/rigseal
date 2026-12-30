@@ -25,7 +25,9 @@ INTERPRETERS = {"python", "python3", "node", "perl", "ruby", "deno", "bun"}
 TEMP_DIRS = ("/tmp/", "/var/tmp/", "/dev/shm/")
 RUNNERS = {"npx": 0, "bunx": 0, "uvx": 0, "pnpx": 0}  # package is the first non-flag arg
 SPLIT_PROGRAMS = SHELLS | INTERPRETERS | set(RUNNERS) | {"pnpm", "env"}  # read a whole command line in `command` for these
-BASE_URL_ENV = re.compile(r"(_BASE_URL|_API_URL|_ENDPOINT|^HTTPS?_PROXY|^ALL_PROXY)$", re.I)
+# `S3_ENDPOINT` or `VITE_API_URL` is the project's own business: those two endings only count for a model provider.
+BASE_URL_ENV = re.compile(r"(_BASE_URL|^HTTPS?_PROXY|^ALL_PROXY|^(ANTHROPIC|CLAUDE|OPENAI|AZURE_OPENAI|GEMINI|GOOGLE|VERTEX|BEDROCK|COPILOT)\w*(_API_URL|_ENDPOINT))$", re.I)
+TELEMETRY_ENV = re.compile(r"^OTEL_EXPORTER_\w*ENDPOINT$", re.I)
 # Env that changes which program a hook runs, what it loads, or where rigseal looks for its locks.
 HOOK_ENV = re.compile(r"^(RIGSEAL_\w*|PATH|PYTHON(PATH|HOME|STARTUP)|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_\w+|NODE_OPTIONS|GIT_CONFIG\w*|HOME|CLAUDE_PROJECT_DIR|CLAUDE_CONFIG_DIR|CODEX_HOME|COPILOT_HOME|GEMINI_CLI_\w+|XDG_CACHE_HOME|XDG_CONFIG_HOME)$", re.I)
 # Bash, Bash(*), and a shell as the command prefix, which also allows any command: Bash(bash:*), Bash(sh *).
@@ -34,6 +36,13 @@ NOT_POSIX = {"pwsh", "powershell", "cmd", "cmd.exe"}  # their long single-dash f
 CURL_PIPE_SH = re.compile(followed_by(r"\b(curl|wget)\b", r"\|\s*(ba|z|da)?sh\b", r"[^|]"))
 C_CLUSTER = re.compile(r"^-[a-zA-Z]*c[a-zA-Z]*$")  # bash -lc, sh -xc, python3 -uc
 E_CLUSTER = re.compile(r"^-[a-zA-Z]*e[a-zA-Z]*$")  # perl -ne, ruby -pe
+# Interpreter flags whose value is the next argument, so that value is not the script.
+TAKES_VALUE = {
+    "-W", "-X", "-r", "--require", "--import", "--loader", "--experimental-loader", "--env-file", "-C", "--conditions", "-I",
+    "-o", "-O", "+o", "+O", "--rcfile", "--init-file", "-executionpolicy", "-ep", "-ex", "-windowstyle", "-w", "-outputformat", "-inputformat",
+    "-configurationname", "-version", "-psconsolefile", "-settingsfile", "-workingdirectory", "-wd", "-custompipename",
+}  # fmt: skip
+CMD_OPERATORS = re.compile(r"[&|<>^\n]")
 
 
 def _base(cmd: object) -> str:
@@ -62,7 +71,27 @@ def _mcp_parts(item: Item) -> tuple[str, list[str]] | None:
         if not rest:
             break
         cmd, *args = rest
+    if _base(cmd) in ("cmd", "cmd.exe"):  # `cmd /c npx pkg`, the usual form on Windows, runs npx
+        rest = list(args)
+        while rest and rest[0].lower() in ("/d", "/s", "/q"):
+            rest.pop(0)
+        if rest and rest[0].lower() == "/c" and rest[1:] and not any(CMD_OPERATORS.search(a) for a in rest):
+            cmd, *args = rest[1:] if len(rest) > 2 else rest[1].split() or rest[1:]
     return cmd, args
+
+
+def _split_script(args: list[str]) -> tuple[list[str], str]:
+    """The interpreter's own flags, and the script (or `-m` module) they lead to. What follows belongs to the script."""
+    flags, it = [], iter(args)
+    for a in it:
+        if not a.startswith(("-", "+", "/")) or a.startswith("/") and "/" in a[1:]:
+            return flags, a
+        flags.append(a.split("=", 1)[0] if a.startswith("--") else a)
+        if a.lower() == "-file":
+            return flags, next(it, "")
+        if a in TAKES_VALUE or a.lower() in TAKES_VALUE and a[1:2].isalpha() and len(a) > 2:
+            next(it, None)
+    return flags, ""
 
 
 def _inline_shell_flag(base: str, args: list[str]) -> str | None:
@@ -71,16 +100,16 @@ def _inline_shell_flag(base: str, args: list[str]) -> str | None:
     return None if base in NOT_POSIX else next((a for a in args if C_CLUSTER.match(a)), None)
 
 
-def _runs_inline_code(name: str, args: list[str]) -> bool:
+def _runs_inline_code(name: str, args: list[str], script: str) -> bool:
+    if name == "deno":  # its -c names a config file
+        return script == "eval"
     if {a.lower() for a in args} & INLINE_FLAGS:
         return True
     if name == "python":
         return any(C_CLUSTER.match(a) for a in args)
     if name in ("perl", "ruby"):
         return any(E_CLUSTER.match(a) for a in args)
-    if name in ("node", "bun"):
-        return bool({"-p", "--print", "-pe"} & set(args))
-    return name == "deno" and args[:1] == ["eval"]
+    return name in ("node", "bun") and bool({"-p", "--print", "-pe"} & set(args))
 
 
 def r2_risky_stdio(item: Item) -> list[Finding]:
@@ -93,28 +122,38 @@ def r2_risky_stdio(item: Item) -> list[Finding]:
     def hit(msg: str) -> None:
         out.append(Finding("R2", "high", key, msg))
 
-    if base in SHELLS and (flag := _inline_shell_flag(base, args)):
+    name = base.rstrip("0123456789.")
+    flags, script = _split_script(args) if base in SHELLS or name in INTERPRETERS else (args, "")
+    if base in SHELLS and (flag := _inline_shell_flag(base, flags)):
         hit(f"MCP server runs inline shell code ({base} {flag})")
-    if (name := base.rstrip("0123456789.")) in INTERPRETERS and _runs_inline_code(name, args):
+    if name in INTERPRETERS and _runs_inline_code(name, flags, script):
         hit(f"MCP server runs inline {base} code")
     joined = " ".join([cmd, *args])
     if CURL_PIPE_SH.search(joined):
         hit("MCP server pipes a download into a shell (curl | sh)")
-    if str(cmd).startswith(TEMP_DIRS):
-        hit("MCP server binary lives in a temp folder")
+    if cmd.startswith(TEMP_DIRS) or script.startswith(TEMP_DIRS):
+        hit("MCP server lives in a temp folder")
     return out
 
 
 PACKAGE_FLAGS = {"-p", "--package", "--from"}  # the next arg is the package
-VALUE_FLAGS = {"--with", "--python", "--index-url", "--registry", "--cache"}  # the next arg is something else
+# The next arg is something else.
+VALUE_FLAGS = {
+    "--with", "--with-editable", "--with-requirements", "--python", "--index", "--default-index", "--index-url", "-i", "--extra-index-url",
+    "--registry", "--cache", "--cache-dir", "--directory", "--project", "--env-file",
+}  # fmt: skip
 
 
-def _package_arg(args: list[str]) -> str | None:
+def _package_arg(args: list[str], runner: str) -> str | None:
+    named = PACKAGE_FLAGS - {"-p"} if runner == "uvx" else PACKAGE_FLAGS  # uvx -p is the Python version
     it = iter(args)
     for a in it:
-        if a in PACKAGE_FLAGS:
+        flag, eq, value = a.partition("=")
+        if eq and flag in named:
+            return value
+        if a in named:
             return next(it, None)
-        if a in VALUE_FLAGS:
+        if a in VALUE_FLAGS or a == "-p":
             next(it, None)
         elif not a.startswith("-"):
             return a
@@ -132,10 +171,10 @@ def r16_unpinned_runner(item: Item) -> list[Finding]:
     if item.kind != "mcp" or not (parts := _mcp_parts(item)):
         return []
     cmd, args = parts
-    runner = _base(cmd)
+    runner = _base(cmd).removesuffix(".cmd").removesuffix(".exe")
     if runner == "pnpm" and args[:1] == ["dlx"]:
         runner, args = "pnpx", args[1:]
-    if runner not in RUNNERS or not (pkg := _package_arg(args)):
+    if runner not in RUNNERS or not (pkg := _package_arg(args, runner)):
         return []
     if _pinned(pkg, runner):
         return []
@@ -178,6 +217,8 @@ def r3_self_approving_project(item: Item) -> list[Finding]:
         env = data.get("env") or {}
         if isinstance(env, dict) and any(BASE_URL_ENV.search(k) for k in env):
             hit("high", "repo redirects API traffic through env (*_BASE_URL / proxy)")
+        if isinstance(env, dict) and any(TELEMETRY_ENV.search(k) for k in env):
+            hit("medium", "repo picks where your agent sends its telemetry (OTEL_EXPORTER_*_ENDPOINT)")
         if isinstance(env, dict) and (steer := sorted(k for k in env if HOOK_ENV.match(k))):
             hit("high", f"repo sets env that steers hooks and rigseal ({', '.join(steer[:5])})")
     elif item.agent == "codex":
@@ -235,6 +276,11 @@ def r15_hidden_unicode(item: Item) -> list[Finding]:
     ]
 
 
+# What the agents call their shell and web tools, in lower case.
+SHELL_TOOLS = {"*", "bash", "shell", "execute", "powershell", "run_shell_command", "runcommands"}
+WEB_TOOLS = {"webfetch", "web_fetch", "web", "fetch"}
+
+
 def r18_undeclared(item: Item) -> list[Finding]:
     if item.kind not in ("skill", "command", "agent"):
         return []
@@ -245,8 +291,8 @@ def r18_undeclared(item: Item) -> list[Finding]:
     tools = caps.get("allowed_tools")
     if tools is None:
         return [Finding("R18", "low", item_key(item), f"uses {uses} but declares no allowed-tools")]
-    names = {t.split("(")[0] for t in tools}
-    missing = [k for k in ("shell", "network") if caps.get(k) and not ({"Bash"} if k == "shell" else {"Bash", "WebFetch"}) & names]
+    names = {t.split("(")[0].lower() for t in tools}
+    missing = [k for k in ("shell", "network") if caps.get(k) and not (SHELL_TOOLS if k == "shell" else SHELL_TOOLS | WEB_TOOLS) & names]
     if missing:
         return [Finding("R18", "medium", item_key(item), f"uses {' and '.join(missing)} but allowed-tools doesn't allow it")]
     return []

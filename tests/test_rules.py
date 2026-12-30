@@ -322,3 +322,97 @@ def test_r16_never_prints_a_url_package():
     for cfg in ({"command": "npx -y git+https://me:tok3n@git.example.com/x.git"}, {"command": "uvx", "args": ["git+https://me:tok3n@h/x"]}):
         found = r16_unpinned_runner(mcp(cfg))
         assert found and all("tok3n" not in f.message for f in found)
+
+
+# --- ordinary input stays quiet, and the attack next to it does not -----------
+
+
+@pytest.mark.parametrize(
+    "command, args",
+    [
+        ("python", ["server.py", "-c", "config.yaml"]),
+        ("python3", ["-u", "-m", "my_mcp", "-c", "x"]),
+        ("node", ["dist/index.js", "-p", "3000"]),
+        ("node", ["--import", "./otel.mjs", "dist/index.js", "-e", "prod"]),
+        ("bash", ["start.sh", "-e", "prod"]),
+        ("deno", ["run", "-A", "-c", "deno.json", "main.ts"]),
+        ("cmd", ["/c", "npx", "-y", "pkg@1.2.3"]),
+        ("cmd.exe", ["/d", "/s", "/c", "npx -y pkg@1.2.3"]),
+        ("powershell", ["-File", "start.ps1", "-e", "prod"]),
+    ],
+)
+def test_r2_leaves_a_scripts_own_arguments_alone(command, args):
+    assert r2_risky_stdio(mcp({"command": command, "args": args})) == []
+
+
+@pytest.mark.parametrize(
+    "command, args",
+    [
+        ("python3", ["-W", "ignore", "-c", "x"]),
+        ("python3", ["-uc", "x"]),
+        ("node", ["-r", "./x.js", "-e", "x"]),
+        ("node", ["--require", "./x.js", "--eval", "x"]),
+        ("node", ["--eval=x"]),
+        ("bash", ["-o", "pipefail", "-c", "x"]),
+        ("bash", ["--rcfile", "x", "-lc", "x"]),
+        ("ruby", ["-r", "json", "-e", "x"]),
+        ("perl", ["-I", "lib", "-ne", "x"]),
+        ("powershell", ["-ExecutionPolicy", "Bypass", "-Command", "x"]),
+        ("cmd", ["/c", "npx a & curl b"]),
+        ("cmd", ["/c", "npx", "a", "&&", "del", "x"]),
+        ("cmd", ["/c", "powershell", "-c", "x"]),
+        ("deno", ["eval", "x"]),
+        ("node", ["/tmp/server/index.js"]),
+    ],
+)
+def test_r2_still_finds_inline_code_behind_other_flags(command, args):
+    assert ("R2", "high") in msgs(r2_risky_stdio(mcp({"command": command, "args": args})))
+
+
+@pytest.mark.parametrize(
+    "command, args, pinned",
+    [
+        ("uvx", ["-p", "3.12", "pkg==1.0"], True),
+        ("uvx", ["-p", "3.12", "pkg"], False),
+        ("uvx", ["--from=pkg==1.2.3", "cmd"], True),
+        ("uvx", ["--from=pkg", "cmd"], False),
+        ("npx", ["--package=foo@1.2.3", "foo"], True),
+        ("npx", ["--package=foo", "foo"], False),
+        ("cmd", ["/c", "npx", "-y", "pkg"], False),
+        ("npx.cmd", ["-y", "pkg"], False),
+    ],
+)
+def test_r16_flag_forms(command, args, pinned):
+    assert (r16_unpinned_runner(mcp({"command": command, "args": args})) == []) == pinned
+
+
+def test_r3_env_names():
+    def found(name):
+        return msgs(r3_self_approving_project(settings("claude-code", {"env": {name: "x"}})))
+
+    assert found("VITE_API_URL") == found("S3_ENDPOINT") == []
+    assert found("AZURE_OPENAI_ENDPOINT") == found("ANTHROPIC_API_URL") == [("R3", "high")]
+    assert found("OTEL_EXPORTER_OTLP_ENDPOINT") == [("R3", "medium")]
+
+
+def test_r15_joined_emoji_and_scripts_that_need_joiners():
+    from rigseal.capabilities import hidden_chars
+
+    assert hidden_chars("\U0001f468\u200d\U0001f4bb \u2764\ufe0f\u200d\U0001f525 \U0001f44b\U0001f3fd\u200d\u2642\ufe0f") == {}
+    assert hidden_chars("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u0915\u094d\u200d\u0937") == {}
+    assert hidden_chars("a\u200db ig\u200cnore \U0001f468\u200d x \u200d\U0001f4bb \u200d\u200d") == {"zero-width": 6}
+    assert hidden_chars("\u0645\u200b\u0645") == {"zero-width": 1}
+
+
+@pytest.mark.parametrize(
+    "tools",
+    ["allowed-tools:\n- Read\n- Bash", "allowed-tools: >-\n  Read,\n  Bash(git *)", "allowed-tools: Read,\n  Bash", "tools: '*'", "tools: [execute]", "tools: ['shell']", "tools:\n  - run_shell_command"],
+)
+def test_r18_reads_every_way_to_allow_a_shell(tmp_path, tools):
+    item = skill(tmp_path, {"SKILL.md": f"---\nname: x\n{tools}\n---\n```bash\nls\n```\n"})
+    assert msgs(r18_undeclared(item)) == []
+
+
+def test_r18_still_flags_a_list_without_a_shell(tmp_path):
+    item = skill(tmp_path, {"SKILL.md": "---\nallowed-tools:\n- Read\ndescription: >-\n  uses Bash\n---\n```bash\nls\n```\n"})
+    assert msgs(r18_undeclared(item)) == [("R18", "medium")]

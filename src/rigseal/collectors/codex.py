@@ -47,6 +47,7 @@ def collect(home: Path, project: Path | None) -> list[Item]:
         _config(project / ".codex" / "config.toml", "project", items)
         items += _hooks(project / ".codex" / "hooks.json", "project", within=project)
         items += skill_dirs(project / ".codex" / "skills", "project", within=project)
+        items += common.files_matching(AGENT, project / ".codex" / "rules", ".rules", "rule", "project", within=project)
     return items
 
 

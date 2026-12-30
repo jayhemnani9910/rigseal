@@ -53,11 +53,13 @@ def collect(home: Path, project: Path | None) -> list[Item]:
     context = {"GEMINI.md"}
 
     for path in _system_files():
-        _settings(path, "system", items)
+        context |= _settings(path, "system", items)
     context |= _settings(user / "settings.json", "user", items)
+    mine = sorted(context)  # without the project's names: they must not change what your own lock holds
     items += _folders(user, "user")
     items += common.files_matching(AGENT, user / "policies", ".toml", "rule", "user")
-    items += common.optional_file(AGENT, user / "GEMINI.md", "user", "instructions")
+    for name in mine:
+        items += common.optional_file(AGENT, user / name, "user", "instructions")
     items += _extensions(user / "extensions")
 
     if project is not None:
