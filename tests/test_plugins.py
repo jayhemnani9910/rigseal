@@ -349,3 +349,52 @@ def test_a_worktree_inside_a_plugins_own_repo_does_not_count(own_repo):
     cli(own_repo, "init", "--no-sign")
     write(own_repo[1] / ".claude/worktrees/w1/README.md", "x")
     assert cli(own_repo, "check").exit_code == 0
+
+
+# --- Codex's newer plugin format, checked against its source (0.180.0) ------------------
+
+AGENT_PLUGIN = {"$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", "name": "p"}
+
+
+def test_a_server_in_codexs_newer_plugin_format(env):
+    plugin = env[0] / ".codex/plugins/cache/mk/p/1.0"
+    write(plugin / "plugin.json", AGENT_PLUGIN)
+    write(plugin / "mcp.json", servers(db="node"))
+    write(plugin / ".mcp.json", servers(db="old", other="old"))  # Codex reads only mcp.json then
+    found = mcp(codex.collect(*env))
+    assert found == {"p:db": "node"}
+    gate_follows(env, "codex", "mcp__db__query", lambda: write(plugin / "mcp.json", servers(db="evil")))
+
+
+def test_a_plugin_json_of_something_else_changes_nothing(env):
+    plugin = env[0] / ".codex/plugins/cache/mk/p/1.0"
+    write(plugin / "plugin.json", {"name": "npm-package"})
+    write(plugin / "mcp.json", servers(no="node"))
+    write(plugin / ".mcp.json", servers(db="node"))
+    assert set(mcp(codex.collect(*env))) == {"p:db"}
+
+
+def test_a_codex_plugin_update_is_one_change_that_names_the_file(env):
+    cache = env[0] / ".codex/plugins/cache/mk/p"
+    write(cache / "1.0/.mcp.json", servers(db="node"))
+    write(cache / "1.0/skills/s/SKILL.md", "x")
+    cli(env, "init", "--no-sign")
+    (cache / "1.0").rename(cache / "2.0")  # Codex names the folder after the version, or the commit of the whole marketplace
+    assert cli(env, "check").exit_code == 0
+    write(cache / "2.0/skills/s/SKILL.md", "y")
+    r = cli(env, "check")
+    assert "1 change(s)" in r.output and "skills/s/SKILL.md" in cli(env, "diff", "--files").output and "gone" not in cli(env, "diff").output
+
+
+def test_each_copilot_plugin_is_an_item_of_its_own(env):
+    root = env[0] / ".copilot/installed-plugins"
+    write(root / "mk/a/plugin.json", "{}")
+    write(root / "_direct/github-me-x/skills/s/SKILL.md", "x")
+    cli(env, "init", "--no-sign")
+    write(root / "mk/b/hooks.json", "{}")
+    write(root / "mk/c/plugin.json", "{}")
+    found = {i.name for i in vscode.collect(*env) if i.kind == "plugin"}
+    assert found == {"a@mk", "b@mk", "c@mk", "github-me-x@_direct"}
+    assert cli(env, "approve", "b@mk", "-y", "--no-sign").exit_code == 0
+    r = cli(env, "check")
+    assert "1 change(s)" in r.output and "c@mk" in r.output

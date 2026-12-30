@@ -332,3 +332,12 @@ def test_removing_the_hooks_without_a_terminal_does_not_talk_of_approving(env, m
     monkeypatch.delenv("RIGSEAL_NONINTERACTIVE")
     r = CliRunner().invoke(app, ["setup", "--remove", "--home", str(env[0])])
     assert r.exit_code == 2 and "needs a person at a terminal" in r.output and "approving" not in r.output
+
+
+def test_scan_says_how_much_it_looked_at(env, tmp_path):
+    """A skill you just downloaded is no agent config yet: `no findings` alone would sound like a clean bill."""
+    write(tmp_path / "download/SKILL.md", "x")
+    r = cli((env[0], tmp_path / "download"), "scan")
+    assert r.exit_code == 0 and "nothing in this folder" in r.output
+    write(env[1] / ".claude/skills/s/SKILL.md", "x")
+    assert "nothing in this folder" not in cli(env, "scan").output

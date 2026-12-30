@@ -743,6 +743,8 @@ def scan(
         counts = {s: sum(f.severity == s for f in findings) for s in rules.SEVERITIES}
         hidden = " (low hidden, --all shows them)" if len(shown) < len(findings) else ""
         out.print(", ".join(f"{n} {s}" for s, n in counts.items()) + hidden if findings else "no findings")
+        if proj and not any(i.scope in ("project", "local") for i in items):
+            out.print(f"nothing in this folder is where an agent loads it from ({safe(proj)}), so only your own config was scanned.")
     if errors:
         raise typer.Exit(2)
     if fail_on != "never" and any(rules.SEVERITIES.index(f.severity) <= rules.SEVERITIES.index(fail_on) for f in findings):

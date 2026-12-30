@@ -28,6 +28,9 @@
 - The advice for a merge conflict now also works when only `rigseal.lock.sig` conflicts, and the first `setup` in a clone names only the servers it allows and says what waits.
 - GitHub Action: names from a pull request can't act as commands in the job log, and with several locks in one repo (`working-directory`) each has its own comment, code scanning category and right file paths. On a pull request that is open while you upgrade, delete the old comment by hand.
 - More of Claude Code's settings that only change looks are no drift, nor is its `skills/.trash`.
+- Codex: the servers of plugins in the newer format (`plugin.json` with `mcp.json`) are checked; a changed one got through. A plugin update shows the files that changed, not a new server and a whole new plugin.
+- Copilot CLI: each installed plugin is an item of its own, not one per marketplace. They show up as new once.
+- `scan` says so when the folder holds nothing an agent loads. A tunnel address (ngrok) in a tutorial is no longer HIGH.
 - A running Claude Code no longer makes its installed plugins look changed.
 - Fewer false alarms: a script's own `-c`/`-e` arguments, `cmd /c npx`, `irm ... | iex`, joined emoji, Persian text, local addresses, `uvx -p`, and every way to write `allowed-tools`.
 - Reads a repo's `.codex/rules/` and the file `context.fileName` names in `~/.gemini/`. They show up as new once.
