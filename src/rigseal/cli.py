@@ -614,12 +614,10 @@ def setup(
     distrust(ctx)
     pending = {c.key for c in changes(ctx, repo_only=False)} if ctx.machine else set()
     failed = False
-    before: dict[Path, bytes | None] = {}
     for target, _ in list(todo):
         try:
-            before[target.path] = target.path.read_bytes() if target.path.exists() else None
             hook_config.add(target)
-        except (CollectError, OSError) as e:  # keep going: hooks without a machine lock would deny every MCP call
+        except CollectError as e:  # keep going: hooks without a machine lock would deny every MCP call
             err.print(f"[red]error:[/red] no hooks for {target.agent}: {safe(e)}")
             todo = [(t, events) for t, events in todo if t is not target]
             failed = True
@@ -643,26 +641,13 @@ def setup(
         _run_approve(ctx, keys, key, no_sign, allow_unsigned=True)
     except BaseException:  # a key that can't sign now, or Ctrl-C at its passphrase
         if todo and not lk.machine_lock_path(ctx.home).exists():
-            _put_back({t.path: before[t.path] for t, _ in todo})
+            err.print("No lock was written. The hooks come out again: without a lock they would block every MCP call.")
+            _take_out([t for t, _ in todo])
         raise
     if left:
         out.print(f"{len(left)} change(s) are waiting: look with `rigseal diff`, accept with `rigseal approve`.")
     if failed:
         raise typer.Exit(2)
-
-
-def _put_back(before: dict[Path, bytes | None]) -> None:
-    """Hooks without a machine lock would deny every MCP call."""
-    try:
-        for path, content in before.items():
-            if content is None:
-                path.unlink(missing_ok=True)
-            else:
-                path.write_bytes(content)
-    except OSError as e:
-        err.print(f"[red]error:[/red] {safe(e)}. No lock was written, so the hooks would block every MCP call: run `rigseal setup --remove`.")
-        return
-    err.print("No lock was written, so rigseal took the hooks out again. Run `rigseal setup` once the key can sign, or with `--no-sign`.")
 
 
 def _approve_own_hooks(home: Path, project: Path | None, files: set[Path], pending: set[str], key: Path | None, no_sign: bool) -> None:
@@ -677,6 +662,19 @@ def _approve_own_hooks(home: Path, project: Path | None, files: set[Path], pendi
         now -= mine
     if now:
         out.print(f"{len(now)} change(s) are waiting: look with `rigseal diff`, accept with `rigseal approve`.")
+
+
+def _take_out(targets: list[hook_config.Target]) -> bool:
+    """False if a file couldn't be rewritten."""
+    ok = True
+    for target in targets:
+        try:
+            hook_config.remove(target)
+            out.print(f"hooks off for {target.agent}")
+        except CollectError:  # keep going: a hook left in another agent would go on denying its MCP calls
+            err.print(f"[red]error:[/red] rigseal won't rewrite {safe(target.path)}. Remove the `{target.command}` hooks from it by hand.")
+            ok = False
+    return ok
 
 
 def _remove_hooks(home: Path, yes: bool) -> None:
@@ -695,14 +693,7 @@ def _remove_hooks(home: Path, yes: bool) -> None:
         out.print(f"remove rigseal's hooks from {safe(target.path)}")
     if not yes and os.environ.get("RIGSEAL_NONINTERACTIVE") != "1" and not typer.confirm("Go ahead?", default=True):
         raise typer.Exit(1)
-    failed = False
-    for target in todo:
-        try:
-            hook_config.remove(target)
-            out.print(f"hooks off for {target.agent}")
-        except CollectError:  # keep going: a hook left in another agent would go on denying its MCP calls
-            err.print(f"[red]error:[/red] rigseal won't rewrite {safe(target.path)}. Remove the `{target.command}` hooks from it by hand.")
-            failed = True
+    failed = not _take_out(todo)
     out.print(f"The locks are kept in {safe(lk.rigseal_dir(home))}. `rigseal setup` turns it on again.")
     if failed:
         raise typer.Exit(2)

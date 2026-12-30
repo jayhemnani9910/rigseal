@@ -314,7 +314,7 @@ def _write(path: Path, doc: dict) -> None:
         if path.exists():
             shutil.copymode(path, tmp)
         tmp.replace(path)
-    except OSError as e:
+    except (OSError, UnicodeEncodeError) as e:  # half an emoji is valid JSON, but not text
         raise CollectError(f"cannot write {path}: {e}") from e
     finally:
         with contextlib.suppress(OSError):
