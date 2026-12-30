@@ -79,7 +79,7 @@ def report(
             }
         )
     for problem in signature_problems or []:
-        results.append({"ruleId": "SIGNATURE", "level": "error", "message": {"text": problem}, "locations": [_location(REPO_LOCK_NAME if REPO_LOCK_NAME in problem else "machine.lock")]})
+        results.append({"ruleId": "SIGNATURE", "level": "error", "message": {"text": problem}, "locations": [_location("machine.lock" if "machine.lock" in problem else REPO_LOCK_NAME)]})
     used = sorted({r["ruleId"] for r in results}, key=lambda r: (r[1:].isdigit(), int(r[1:]) if r[1:].isdigit() else 0, r))
     return {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",

@@ -433,7 +433,8 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
     who = signing.identity(ctx.project)
     everything = keys is None
     if ctx.machine:
-        keys = {c.key for c in changes(ctx, repo_only=False)} | set(ctx.current.local) if keys is None else keys  # one accepted in another worktree is not pending, but belongs to this one too
+        if keys is None:  # a local item accepted in another worktree is not pending, but belongs to this one too
+            keys = {c.key for c in changes(ctx, repo_only=False)} | set(ctx.current.local) - set(ctx.machine.projects.get(ctx.project_key, {}))
         try:
             reread_machine(ctx)
         except CollectError as e:
@@ -484,7 +485,9 @@ def _warn_if_unverifiable(ctx: Ctx, written: list[Path]) -> None:
     knows, or no signature where a list asks for one."""
     for path in written:
         lock = lk.read_lock(path)
-        for problem in lock_problems(ctx, lock, False) if lock else []:
+        if lock is None:
+            continue
+        for problem in lock_problems(ctx, lock, False):
             out.print(f"[yellow]warning:[/yellow] {safe(problem)}")
             if not lock.signed_by:
                 out.print("    Until then it approves nothing. `rigseal approve --key <your SSH key>` signs it.")

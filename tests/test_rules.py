@@ -445,3 +445,64 @@ def test_r18_does_not_read_comments_as_tools(tmp_path):
     item = skill(tmp_path, {"SKILL.md": "---\nallowed-tools:\n  # Bash is not allowed\n  - Read # nor Bash\n---\n```bash\nls\n```\n"})
     assert msgs(r18_undeclared(item)) == [("R18", "medium")]
     assert item.details["capabilities"]["allowed_tools"] == ["Read"]
+
+
+@pytest.mark.parametrize(
+    "command, args",
+    [
+        ("bash", ["-euo", "pipefail", "-c", "x"]),
+        ("powershell", ["-NoProfile", "-Exec", "Bypass", "-Command", "x"]),
+        ("powershell", ["-win", "hidden", "-c", "x"]),
+        ("powershell", ["-WorkingDirectory", "C:\\x", "-Command", "x"]),
+        ("node", ["--input-type", "module", "-e", "x"]),
+        ("node", ["--env-file-if-exists", "./.env", "-e", "x"]),
+        ("ruby", ["-E", "UTF-8", "-e", "x"]),
+        ("python3", ["-X", "pycache_prefix=/x/y", "-c", "x"]),
+        ("python3", ["--check-hash-based-pycs", "always", "-c", "x"]),
+        ("deno", ["--quiet", "eval", "x"]),
+        ("cmd", ["/c", "npx", "-p", "pkg", "-c", "x"]),
+        ("cmd", ["/c", "python", "-I", "-c", "x"]),
+        ("cmd", ["/c", "uv", "run", "python", "-c", "x"]),
+    ],
+)
+def test_r2_keeps_looking_until_it_meets_a_script(command, args):
+    assert ("R2", "high") in msgs(r2_risky_stdio(mcp({"command": command, "args": args})))
+
+
+@pytest.mark.parametrize(
+    "command, args",
+    [
+        ("cmd", ["/c", "npx", "-y", "pkg@1.0.0", "-c", "config.json"]),
+        ("cmd", ["/c", "node", "C:\\mcp\\index.js", "-e", "prod"]),
+        ("cmd", ["/c", "python", "-m", "my_mcp", "-c", "x"]),
+        ("cmd", ["/c", "uv", "run", "server.py"]),
+        ("cmd", ["/c", "docker", "run", "-i", "--rm", "-e", "KEY", "img"]),
+        ("node", ["/index.js", "-p", "3000"]),
+        ("python3", ["-um", "my_mcp", "-c", "x"]),
+        ("bash", ["./start", "-e", "prod"]),
+    ],
+)
+def test_r2_leaves_common_windows_and_script_forms_alone(command, args):
+    assert r2_risky_stdio(mcp({"command": command, "args": args})) == []
+
+
+def test_r15_leaves_a_joiner_next_to_one_such_letter_alone():
+    from rigseal.capabilities import hidden_chars
+
+    assert hidden_chars("\u0627\u0632 API\u200c\u0647\u0627 `x`\u200c\u0647\u0627 \u0c28\u0c4d\u200c. \u0928\u094d\u200d ") == {}
+    assert hidden_chars("\u0627\u200c\u200c\u200c\u0627") == {"zero-width": 1}
+
+
+def test_r18_names_with_a_slash_and_a_quoted_hash(tmp_path):
+    for tools in ("tools: ['execute/runInTerminal']", 'allowed-tools: "Read(#x), Bash(gh issue #*)"'):
+        item = skill(tmp_path, {"SKILL.md": f"---\n{tools}\n---\n```bash\nls\n```\n"})
+        assert msgs(r18_undeclared(item)) == [], tools
+
+
+def test_rules_stay_quick_on_hostile_args():
+    import time
+
+    n, started = 200_000, time.perf_counter()
+    for command, args in (("python3", ["-" + "c" * n + "!"]), ("perl", ["-" + "e" * n + "!"]), ("cmd", ["/d"] * n), ("env", ["A=b"] * n), ("bash", ["-x"] * n)):
+        r2_risky_stdio(mcp({"command": command, "args": args}))
+    assert time.perf_counter() - started < 5

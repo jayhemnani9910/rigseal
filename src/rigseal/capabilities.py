@@ -48,7 +48,7 @@ SENSITIVE_HINTS = (
 )  # fmt: skip
 
 # Characters people can't see but models read.
-# A zero-width joiner has a job inside an emoji such as "man + laptop", and joiners do between Arabic or Indic letters.
+# A zero-width joiner has a job inside an emoji such as "man + laptop", and joiners do next to Arabic or Indic letters.
 EMOJI = "\u2190-\u2bff\U0001f000-\U0001faff"
 JOINING = "\u0600-\u08ff\u0900-\u0dff\ufb50-\ufdff\ufe70-\ufefc"
 HIDDEN = {
@@ -56,7 +56,7 @@ HIDDEN = {
     "bidi": re.compile("[\u202a-\u202e\u2066-\u2069]"),
     "zero-width": re.compile(
         "[\u200b\u2060\u180e]|(?<!^)\ufeff|"
-        f"(?!(?<=[{EMOJI}\ufe0f])\u200d[{EMOJI}]|(?<=[{JOINING}])[\u200c\u200d][{JOINING}])[\u200c\u200d]"
+        f"(?!(?<=[{EMOJI}\ufe0f])\u200d[{EMOJI}])(?<![{JOINING}])[\u200c\u200d](?![{JOINING}])"
     ),
 }
 
@@ -77,7 +77,10 @@ def frontmatter(text: str) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     current = None
     for line in text[3:end].splitlines():
-        line = re.sub(r"(^|\s)#.*", "", line)  # a comment
+        if line.lstrip().startswith("#"):
+            continue
+        if (at := line.find(" #", max(line.rfind('"'), line.rfind("'")) + 1)) > 0:  # a comment, unless it is inside quotes
+            line = line[:at]
         if m := re.match(r"^([\w-]+):\s*(.*)$", line):
             current, value = m.group(1), m.group(2).strip()
             folded = re.fullmatch(r"[>|][+-]?\d?", value)  # the value is in the indented lines below

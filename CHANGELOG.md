@@ -20,7 +20,7 @@
 - The first `setup` lists the project's MCP servers before it asks.
 - Codex: "always allow" on one tool no longer blocks its server. It is still reported, as a settings change.
 - Fewer false alarms: a script's own `-c`/`-e` arguments, `cmd /c npx`, `irm ... | iex`, joined emoji, Persian text, local addresses, `uvx -p`, and every way to write `allowed-tools`.
-- Reads a repo's `.codex/rules/` and the file `context.fileName` names in `~/.gemini/`.
+- Reads a repo's `.codex/rules/` and the file `context.fileName` names in `~/.gemini/`. They show up as new once.
 - An `approve` left open at its prompt no longer undoes one made in another terminal.
 - `setup` and `setup --remove` go on with the other agents when one agent's settings can't be written, and exit 2.
 - `approve --key` without item names also signs locks that have no signature yet, and rigseal warns when a signature covers entries you haven't approved or a replaced lock drops some.

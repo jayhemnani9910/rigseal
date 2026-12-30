@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+from collections import deque
 from collections.abc import Callable
 from pathlib import PurePath
 
@@ -34,16 +35,13 @@ HOOK_ENV = re.compile(r"^(RIGSEAL_\w*|PATH|PYTHON(PATH|HOME|STARTUP)|LD_PRELOAD|
 BROAD_BASH = re.compile(rf"^Bash(\((\*|\*\*|\*:\*|({'|'.join(re.escape(s) for s in sorted(SHELLS))})[: ]\*)\))?$")
 NOT_POSIX = {"pwsh", "powershell", "cmd"}  # their long single-dash flags aren't clusters
 CURL_PIPE_SH = re.compile(followed_by(r"\b(curl|wget)\b", r"\|\s*(ba|z|da)?sh\b", r"[^|]"))
-C_CLUSTER = re.compile(r"^-[a-zA-Z]*c[a-zA-Z]*$")  # bash -lc, sh -xc, python3 -uc
-E_CLUSTER = re.compile(r"^-[a-zA-Z]*e[a-zA-Z]*$")  # perl -ne, ruby -pe
-# Interpreter flags whose value is the next argument, so that value is not the script.
-_NODE = {"-r", "--require", "--import", "--loader", "--experimental-loader", "--env-file", "-C", "--conditions", "--preload", "--cwd"}
-_POWERSHELL = {"-executionpolicy", "-ep", "-ex", "-windowstyle", "-w", "-outputformat", "-inputformat", "-configurationname", "-version", "-workingdirectory", "-wd"}
-TAKES_VALUE = {
-    "python": {"-W", "-X"}, "node": _NODE, "bun": _NODE, "ruby": {"-r", "-I", "-C"}, "perl": {"-I"},
-    "pwsh": _POWERSHELL, "powershell": _POWERSHELL,
+# Interpreter flags whose value can look like a script but isn't the one that runs.
+FILE_FLAGS = {
+    "--require", "--import", "--loader", "--experimental-loader", "--env-file", "--env-file-if-exists", "--preload", "--cwd",
+    "--rcfile", "--init-file", "-workingdirectory", "-wd", "-settingsfile", "-configurationfile",
 }  # fmt: skip
-SHELL_VALUES = {"-o", "-O", "+o", "+O", "--rcfile", "--init-file"}
+SHORT_FILE_FLAGS = {"python": {"-W", "-X"}, "node": {"-r", "-C"}, "bun": {"-r"}, "ruby": {"-r", "-I", "-C"}, "perl": {"-I"}}
+SCRIPT = re.compile(r"[/\\]|\.(pyz?|[mc]?[jt]s|[jt]sx|rb|pl|sh|bash|zsh|fish|ps1)$", re.I)
 CMD_OPERATORS = re.compile(r"[&|<>^\n]")
 
 
@@ -64,55 +62,77 @@ def _mcp_parts(item: Item) -> tuple[str, list[str]] | None:
         except ValueError:
             cmd, *args = cmd.split()
     while _base(cmd) == "env":  # `env A=b npx pkg` runs npx
-        rest = list(args)
+        rest = deque(args)
         while rest and (rest[0].startswith("-") or "=" in rest[0]):
-            flag = rest.pop(0)
+            flag = rest.popleft()
             if flag in ("-S", "--split-string") and rest:
-                rest = rest[0].split() + rest[1:]
-            elif flag in ("-u", "--unset", "-C", "--chdir"):
-                rest = rest[1:]
+                rest.extendleft(reversed(rest.popleft().split()))
+            elif flag in ("-u", "--unset", "-C", "--chdir") and rest:
+                rest.popleft()
         if not rest:
             break
         cmd, *args = rest
-    if _base(cmd) == "cmd":  # `cmd /c npx pkg`, the usual form on Windows, runs npx. Anything else stays inline shell code
-        rest = " ".join(args).split()
+    if _base(cmd) == "cmd":  # `cmd /c npx pkg`, the usual form on Windows, runs npx. Other programs stay inline shell code
+        rest = deque(" ".join(args).split())
         while rest and rest[0].lower() in ("/d", "/s", "/q"):
-            rest.pop(0)
-        plain = not any(CMD_OPERATORS.search(a) or a == "-c" or a.startswith("--call") for a in args + rest)
-        if plain and len(rest) > 1 and rest[0].lower() == "/c" and _base(rest[1]) in {*RUNNERS, "pnpm"}:
-            cmd, *args = rest[1:]
+            rest.popleft()
+        if len(rest) > 1 and rest.popleft().lower() == "/c" and not any(CMD_OPERATORS.search(a) for a in args):
+            program = _base(rest[0])
+            own = _runner_flags(list(rest)[1:]) if program in RUNNERS else rest  # `npx -c` runs a shell line, `npx pkg -c` doesn't
+            calls = any(a == "-c" or a.startswith("--call") for a in own)
+            if program.rstrip("0123456789.") in INTERPRETERS or program in {*RUNNERS, "pnpm", "uv", "docker"} and not calls:
+                cmd, *args = rest
     return cmd, args
 
 
+def _runner_flags(args: list[str]) -> list[str]:
+    """What comes before the package or program that npx and the like run."""
+    for i, a in enumerate(args):
+        if not a.startswith("-") and (i == 0 or args[i - 1] not in PACKAGE_FLAGS | VALUE_FLAGS):
+            return args[:i]
+    return args
+
+
 def _split_script(name: str, args: list[str]) -> tuple[list[str], str]:
-    """The interpreter's own flags, and the script (or `-m` module) they lead to. What follows belongs to the script."""
-    flags, it, valued = [], iter(args), TAKES_VALUE.get(name, SHELL_VALUES if name in SHELLS else set())
+    """The interpreter's own flags, and the script they lead to. What follows a script or `-m module` belongs to it.
+    Only something that looks like a script counts as one: a flag's unknown value must not hide a `-c` behind it."""
+    flags, it = [], iter(args)
     for a in it:
-        if not a.startswith(("-", "+", "/")) or a.startswith("/") and "/" in a[1:]:
-            return flags, a
-        flags.append(a.split("=", 1)[0] if a.startswith("--") else a)
-        if a.lower() == "-file":
+        if name == "python" and _cluster(a, "m") and a.endswith("m"):
+            return flags, ""
+        if a.lower() == "-file" and name in NOT_POSIX:
             return flags, next(it, "")
-        if (a.lower() if name in NOT_POSIX else a) in valued:
-            next(it, None)
+        if a.startswith(("-", "+")):
+            flags.append(a.split("=", 1)[0] if a.startswith("--") else a)
+            if a in FILE_FLAGS or a in SHORT_FILE_FLAGS.get(name, ()) or name in NOT_POSIX and a.lower() in FILE_FLAGS:
+                next(it, None)
+        elif SCRIPT.search(a) and not (name == "cmd" and a.startswith("/")):
+            return flags, a
+        else:
+            flags.append(a)
     return flags, ""
+
+
+def _cluster(arg: str, letter: str) -> bool:
+    """A flag of single letters that holds this one: bash -lc, python3 -uc, perl -ne."""
+    return arg[:1] == "-" and arg[1:].isascii() and arg[1:].isalpha() and letter in arg
 
 
 def _inline_shell_flag(base: str, args: list[str]) -> str | None:
     if exact := sorted({a.lower() for a in args} & INLINE_FLAGS):
         return exact[0]
-    return None if base in NOT_POSIX else next((a for a in args if C_CLUSTER.match(a)), None)
+    return None if base in NOT_POSIX else next((a for a in args if _cluster(a, "c")), None)
 
 
-def _runs_inline_code(name: str, args: list[str], script: str) -> bool:
+def _runs_inline_code(name: str, args: list[str]) -> bool:
     if name == "deno":  # its -c names a config file
-        return script == "eval"
+        return next((a for a in args if not a.startswith("-")), "") == "eval"
     if set(args) & INLINE_FLAGS:
         return True
     if name == "python":
-        return any(C_CLUSTER.match(a) for a in args)
+        return any(_cluster(a, "c") for a in args)
     if name in ("perl", "ruby"):
-        return any(E_CLUSTER.match(a) for a in args)
+        return any(_cluster(a, "e") for a in args)
     return name in ("node", "bun") and bool({"-p", "--print", "-pe"} & set(args))
 
 
@@ -130,7 +150,7 @@ def r2_risky_stdio(item: Item) -> list[Finding]:
     flags, script = _split_script(name, args) if base in SHELLS or name in INTERPRETERS else (args, "")
     if base in SHELLS and (flag := _inline_shell_flag(base, flags)):
         hit(f"MCP server runs inline shell code ({base} {flag})")
-    if name in INTERPRETERS and _runs_inline_code(name, flags, script):
+    if name in INTERPRETERS and _runs_inline_code(name, flags):
         hit(f"MCP server runs inline {base} code")
     joined = " ".join([cmd, *args])
     if CURL_PIPE_SH.search(joined):
@@ -295,7 +315,7 @@ def r18_undeclared(item: Item) -> list[Finding]:
     tools = caps.get("allowed_tools")
     if tools is None:
         return [Finding("R18", "low", item_key(item), f"uses {uses} but declares no allowed-tools")]
-    names = {t.split("(")[0].lower() for t in tools}
+    names = {t.split("(")[0].split("/")[0].lower() for t in tools}
     missing = [k for k in ("shell", "network") if caps.get(k) and not (SHELL_TOOLS if k == "shell" else SHELL_TOOLS | WEB_TOOLS) & names]
     if missing:
         return [Finding("R18", "medium", item_key(item), f"uses {' and '.join(missing)} but allowed-tools doesn't allow it")]

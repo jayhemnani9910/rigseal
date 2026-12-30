@@ -778,3 +778,18 @@ def test_no_key_approves_here_and_leaves_the_signed_lock_to_who_signs(env, tmp_p
     servers(project, db="db-mcp")
     author(tmp_path, "approve", "-y", "--key", str(key))  # the one who signs does so, and it is not asked for again here
     assert pending(home, project) == {} and not denied(home, project)
+
+
+def test_a_local_item_removed_elsewhere_during_the_prompt_stays_removed(env, monkeypatch):
+    home, project = env
+    write(project / ".claude/settings.local.json", '{"env": {"A": "b"}}')
+    cli(home, project, "approve", "-y", "--no-sign")
+    servers(project, db="db-mcp2")
+
+    def act():
+        (project / ".claude/settings.local.json").unlink()
+        assert cli(home, project, "approve", "claude-code/local/settings/settings.local.json", "-y", "--no-sign").exit_code == 0
+
+    meanwhile(monkeypatch, act)
+    assert cli(home, project, "approve", "--no-sign").exit_code == 0
+    assert pending(home, project) == {}
