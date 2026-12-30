@@ -162,6 +162,7 @@ Skill folders are hashed file by file, dotfiles included. Symlinked skills are l
 
 <a id="not-read-yet"></a>**Not read yet.** A change in any of these is not seen. Each one is a good first contribution:
 
+- The config of a subfolder you open as the project, until you run `rigseal approve -p <folder>` once: it then has a lock of its own.
 - The package or compiled program behind an MCP server, and what a tracked script imports or calls.
 - Claude Code: `CLAUDE.md` in parent folders and subfolders and the files it imports with `@`, output styles, `.mcp.json` in parent folders, MCP servers declared inside agent files, packaged server bundles (`.mcpb`), managed (enterprise) settings, and the home folder when it is the project.
 - Cursor: `agents/`, `commands/`, plugins, rules in subfolders.
