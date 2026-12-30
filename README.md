@@ -98,7 +98,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: jayhemnani9910/rigseal@v0.2.0
+      - uses: jayhemnani9910/rigseal@v0.3.0
 ```
 
 ## Good to know

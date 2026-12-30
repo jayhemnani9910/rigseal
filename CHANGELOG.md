@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (not released yet)
 
 **Upgrade everyone on a team and the Action's tag together:** 0.2.0 doesn't know the new entries in `rigseal.lock`, reports them as changed and denies calls to npx/uvx servers in it. If you sign the lock, whoever signs goes first: they run `rigseal approve` and commit.
 
