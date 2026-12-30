@@ -416,3 +416,32 @@ def test_r18_reads_every_way_to_allow_a_shell(tmp_path, tools):
 def test_r18_still_flags_a_list_without_a_shell(tmp_path):
     item = skill(tmp_path, {"SKILL.md": "---\nallowed-tools:\n- Read\ndescription: >-\n  uses Bash\n---\n```bash\nls\n```\n"})
     assert msgs(r18_undeclared(item)) == [("R18", "medium")]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "python3 -I -c x", "python3 -O -c x", "python3 -I /tmp/x.py", "perl -w -e x", "ruby -w -e x", "bash -r -c x", "fish -C x",
+        "cmd /c powershell.exe -c x", "cmd /c python.exe -c x", 'cmd /c "powershell" -c x', "cmd /c C:\\Windows\\powershell.exe -c x",
+        "cmd /c env bash -c x", "cmd /c for /f %i in ('x') do y", "cmd /c npx -c x", "cmd /c npx --call=x",
+    ],
+)  # fmt: skip
+def test_r2_is_not_dodged_by_a_flag_or_a_wrapper(line):
+    command, *args = line.split(" ")
+    assert ("R2", "high") in msgs(r2_risky_stdio(mcp({"command": command, "args": args}))), line
+    if command == "cmd":  # the same as one string
+        assert ("R2", "high") in msgs(r2_risky_stdio(mcp({"command": "cmd", "args": ["/c", line.removeprefix("cmd /c ")]})))
+
+
+@pytest.mark.parametrize(
+    "line", ["python3 -I server.py -c config.yaml", "python3 -O server.py -c x", "ruby -w server.rb -e prod", "node -C development dist/index.js", "ruby -C /app server.rb", "cmd /c npx.cmd -y pkg@1.0.0", "cmd /c uvx pkg==1.0"]
+)
+def test_r2_knows_which_flags_take_a_value(line):
+    command, *args = line.split(" ")
+    assert r2_risky_stdio(mcp({"command": command, "args": args})) == []
+
+
+def test_r18_does_not_read_comments_as_tools(tmp_path):
+    item = skill(tmp_path, {"SKILL.md": "---\nallowed-tools:\n  # Bash is not allowed\n  - Read # nor Bash\n---\n```bash\nls\n```\n"})
+    assert msgs(r18_undeclared(item)) == [("R18", "medium")]
+    assert item.details["capabilities"]["allowed_tools"] == ["Read"]

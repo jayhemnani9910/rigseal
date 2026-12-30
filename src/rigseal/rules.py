@@ -19,7 +19,7 @@ from rigseal.text_rules import followed_by, text_findings
 
 SEVERITIES = ("high", "medium", "low")
 
-SHELLS = {"bash", "sh", "zsh", "dash", "fish", "ksh", "pwsh", "powershell", "cmd", "cmd.exe"}
+SHELLS = {"bash", "sh", "zsh", "dash", "fish", "ksh", "pwsh", "powershell", "cmd"}
 INLINE_FLAGS = {"-c", "/c", "-command", "-encodedcommand", "-e", "--eval", "-ec"}
 INTERPRETERS = {"python", "python3", "node", "perl", "ruby", "deno", "bun"}
 TEMP_DIRS = ("/tmp/", "/var/tmp/", "/dev/shm/")
@@ -32,21 +32,24 @@ TELEMETRY_ENV = re.compile(r"^OTEL_EXPORTER_\w*ENDPOINT$", re.I)
 HOOK_ENV = re.compile(r"^(RIGSEAL_\w*|PATH|PYTHON(PATH|HOME|STARTUP)|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_\w+|NODE_OPTIONS|GIT_CONFIG\w*|HOME|CLAUDE_PROJECT_DIR|CLAUDE_CONFIG_DIR|CODEX_HOME|COPILOT_HOME|GEMINI_CLI_\w+|XDG_CACHE_HOME|XDG_CONFIG_HOME)$", re.I)
 # Bash, Bash(*), and a shell as the command prefix, which also allows any command: Bash(bash:*), Bash(sh *).
 BROAD_BASH = re.compile(rf"^Bash(\((\*|\*\*|\*:\*|({'|'.join(re.escape(s) for s in sorted(SHELLS))})[: ]\*)\))?$")
-NOT_POSIX = {"pwsh", "powershell", "cmd", "cmd.exe"}  # their long single-dash flags aren't clusters
+NOT_POSIX = {"pwsh", "powershell", "cmd"}  # their long single-dash flags aren't clusters
 CURL_PIPE_SH = re.compile(followed_by(r"\b(curl|wget)\b", r"\|\s*(ba|z|da)?sh\b", r"[^|]"))
 C_CLUSTER = re.compile(r"^-[a-zA-Z]*c[a-zA-Z]*$")  # bash -lc, sh -xc, python3 -uc
 E_CLUSTER = re.compile(r"^-[a-zA-Z]*e[a-zA-Z]*$")  # perl -ne, ruby -pe
 # Interpreter flags whose value is the next argument, so that value is not the script.
+_NODE = {"-r", "--require", "--import", "--loader", "--experimental-loader", "--env-file", "-C", "--conditions", "--preload", "--cwd"}
+_POWERSHELL = {"-executionpolicy", "-ep", "-ex", "-windowstyle", "-w", "-outputformat", "-inputformat", "-configurationname", "-version", "-workingdirectory", "-wd"}
 TAKES_VALUE = {
-    "-W", "-X", "-r", "--require", "--import", "--loader", "--experimental-loader", "--env-file", "-C", "--conditions", "-I",
-    "-o", "-O", "+o", "+O", "--rcfile", "--init-file", "-executionpolicy", "-ep", "-ex", "-windowstyle", "-w", "-outputformat", "-inputformat",
-    "-configurationname", "-version", "-psconsolefile", "-settingsfile", "-workingdirectory", "-wd", "-custompipename",
+    "python": {"-W", "-X"}, "node": _NODE, "bun": _NODE, "ruby": {"-r", "-I", "-C"}, "perl": {"-I"},
+    "pwsh": _POWERSHELL, "powershell": _POWERSHELL,
 }  # fmt: skip
+SHELL_VALUES = {"-o", "-O", "+o", "+O", "--rcfile", "--init-file"}
 CMD_OPERATORS = re.compile(r"[&|<>^\n]")
 
 
 def _base(cmd: object) -> str:
-    return PurePath(str(cmd)).name.lower()
+    """The program's name, also for a Windows path."""
+    return PurePath(str(cmd).replace("\\", "/")).name.lower().removesuffix(".exe").removesuffix(".cmd")
 
 
 def _mcp_parts(item: Item) -> tuple[str, list[str]] | None:
@@ -71,25 +74,26 @@ def _mcp_parts(item: Item) -> tuple[str, list[str]] | None:
         if not rest:
             break
         cmd, *args = rest
-    if _base(cmd) in ("cmd", "cmd.exe"):  # `cmd /c npx pkg`, the usual form on Windows, runs npx
-        rest = list(args)
+    if _base(cmd) == "cmd":  # `cmd /c npx pkg`, the usual form on Windows, runs npx. Anything else stays inline shell code
+        rest = " ".join(args).split()
         while rest and rest[0].lower() in ("/d", "/s", "/q"):
             rest.pop(0)
-        if rest and rest[0].lower() == "/c" and rest[1:] and not any(CMD_OPERATORS.search(a) for a in rest):
-            cmd, *args = rest[1:] if len(rest) > 2 else rest[1].split() or rest[1:]
+        plain = not any(CMD_OPERATORS.search(a) or a == "-c" or a.startswith("--call") for a in args + rest)
+        if plain and len(rest) > 1 and rest[0].lower() == "/c" and _base(rest[1]) in {*RUNNERS, "pnpm"}:
+            cmd, *args = rest[1:]
     return cmd, args
 
 
-def _split_script(args: list[str]) -> tuple[list[str], str]:
+def _split_script(name: str, args: list[str]) -> tuple[list[str], str]:
     """The interpreter's own flags, and the script (or `-m` module) they lead to. What follows belongs to the script."""
-    flags, it = [], iter(args)
+    flags, it, valued = [], iter(args), TAKES_VALUE.get(name, SHELL_VALUES if name in SHELLS else set())
     for a in it:
         if not a.startswith(("-", "+", "/")) or a.startswith("/") and "/" in a[1:]:
             return flags, a
         flags.append(a.split("=", 1)[0] if a.startswith("--") else a)
         if a.lower() == "-file":
             return flags, next(it, "")
-        if a in TAKES_VALUE or a.lower() in TAKES_VALUE and a[1:2].isalpha() and len(a) > 2:
+        if (a.lower() if name in NOT_POSIX else a) in valued:
             next(it, None)
     return flags, ""
 
@@ -103,7 +107,7 @@ def _inline_shell_flag(base: str, args: list[str]) -> str | None:
 def _runs_inline_code(name: str, args: list[str], script: str) -> bool:
     if name == "deno":  # its -c names a config file
         return script == "eval"
-    if {a.lower() for a in args} & INLINE_FLAGS:
+    if set(args) & INLINE_FLAGS:
         return True
     if name == "python":
         return any(C_CLUSTER.match(a) for a in args)
@@ -123,7 +127,7 @@ def r2_risky_stdio(item: Item) -> list[Finding]:
         out.append(Finding("R2", "high", key, msg))
 
     name = base.rstrip("0123456789.")
-    flags, script = _split_script(args) if base in SHELLS or name in INTERPRETERS else (args, "")
+    flags, script = _split_script(name, args) if base in SHELLS or name in INTERPRETERS else (args, "")
     if base in SHELLS and (flag := _inline_shell_flag(base, flags)):
         hit(f"MCP server runs inline shell code ({base} {flag})")
     if name in INTERPRETERS and _runs_inline_code(name, flags, script):
@@ -171,7 +175,7 @@ def r16_unpinned_runner(item: Item) -> list[Finding]:
     if item.kind != "mcp" or not (parts := _mcp_parts(item)):
         return []
     cmd, args = parts
-    runner = _base(cmd).removesuffix(".cmd").removesuffix(".exe")
+    runner = _base(cmd)
     if runner == "pnpm" and args[:1] == ["dlx"]:
         runner, args = "pnpx", args[1:]
     if runner not in RUNNERS or not (pkg := _package_arg(args, runner)):

@@ -189,3 +189,11 @@ def test_r3_flags_a_repo_that_turns_hooks_off_for_claude_and_codex(env):
     write(env[1] / ".codex/config.toml", "[features]\nhooks = false\n")
     out = cli(env, "scan", "--json").stdout
     assert "disableAllHooks" in out and "features.hooks" in out
+
+
+def test_a_system_setting_can_rename_the_instructions(env, tmp_path):
+    home, project = env
+    write(tmp_path / "etc/settings.json", {"context": {"fileName": ["RULES.md"]}})
+    write(home / ".gemini/RULES.md", "x")
+    write(project / "RULES.md", "x")
+    assert {(i.scope, i.name) for i in gemini.collect(home, project) if i.kind == "instructions"} == {("user", "RULES.md"), ("project", "RULES.md")}

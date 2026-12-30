@@ -77,6 +77,7 @@ def frontmatter(text: str) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     current = None
     for line in text[3:end].splitlines():
+        line = re.sub(r"(^|\s)#.*", "", line)  # a comment
         if m := re.match(r"^([\w-]+):\s*(.*)$", line):
             current, value = m.group(1), m.group(2).strip()
             folded = re.fullmatch(r"[>|][+-]?\d?", value)  # the value is in the indented lines below
