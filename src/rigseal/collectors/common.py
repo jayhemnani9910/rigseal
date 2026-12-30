@@ -24,8 +24,8 @@ def children(folder: Path) -> list[Path]:
 def elsewhere(path: Path, top: Path) -> bool:
     r"""A file on another Windows machine (\\host\share), unless `top` lies there too. A repo could name one, and only
     looking at it would sign the user in there."""
-    drive = os.path.splitdrive(path)[0]  # always empty on other systems
-    return drive.startswith(("\\\\", "//")) and drive != os.path.splitdrive(top)[0]
+    drive = os.path.splitdrive(path)[0].casefold()  # always empty on other systems
+    return drive.startswith(("\\\\", "//")) and drive != os.path.splitdrive(top)[0].casefold()
 
 
 def escapes(path: Path, within: Path | None) -> bool:
