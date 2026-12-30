@@ -253,11 +253,12 @@ def test_signer_list_is_written_only_once_signing_worked(env, tmp_path, monkeypa
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "dev@example.com", "-f", str(key)], check=True)
     key.unlink()  # only the public half is left, and no ssh-agent holds the private one
     monkeypatch.delenv("SSH_AUTH_SOCK", raising=False)
-    before = {p: p.read_bytes() for p in home.rglob("*.json")}
+    before = settings(home)
     r = cli(env, "setup", "--key", str(key) + ".pub")
     assert r.exit_code == 2 and not (home / ".rigseal/allowed_signers").exists()
     # Hooks without a machine lock would deny every MCP call.
-    assert {p: p.read_bytes() for p in home.rglob("*.json")} == before and "took the hooks out again" in " ".join(r.output.split())
+    assert settings(home) == before and "hooks off for claude-code" in r.output
+    assert not any("rigseal hook" in p.read_text() for p in home.rglob("*.json"))
     assert cli(env, "setup", "--no-sign").exit_code == 0
     assert cli(env, "check").exit_code == 0
 
@@ -431,11 +432,40 @@ def test_setup_from_uvx_says_to_install_first(env, monkeypatch, tmp_path):
 
 def test_setup_stopped_before_the_lock_is_written_leaves_no_hooks(env, monkeypatch):
     home, _ = env
-    before = (home / ".claude/settings.json").read_bytes()
+    before = settings(home)
 
-    def stop(*_):
-        raise KeyboardInterrupt  # Ctrl-C at the passphrase
+    def stop(*_):  # Ctrl-C at the passphrase, after a running agent saved a setting
+        path = home / ".claude/settings.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "model": "opus"}))
+        raise KeyboardInterrupt
 
     monkeypatch.setattr("rigseal.cli._save", stop)
     assert cli(env, "setup", "--no-sign").exit_code != 0
-    assert (home / ".claude/settings.json").read_bytes() == before
+    assert settings(home) == {**before, "model": "opus"}
+
+
+def test_setup_keeps_the_hooks_when_only_the_repo_lock_fails(env, monkeypatch):
+    home, project = env
+    save = cli_module._save
+
+    def read_only_repo(lock, *args):
+        if project in lock.path.parents:
+            raise cli_module.CollectError("read-only")
+        return save(lock, *args)
+
+    (project / ".mcp.json").write_text('{"mcpServers": {"a": {"command": "a"}}}')
+    monkeypatch.setattr(cli_module, "_save", read_only_repo)
+    r = cli(env, "setup", "--no-sign")
+    assert r.exit_code == 2 and "read-only" in r.output
+    assert (home / ".rigseal/machine.lock").exists() and "rigseal hook claude-code" in json.dumps(settings(home))
+
+
+def test_settings_that_cannot_be_written_as_text_do_not_stop_the_others(env):
+    home, _ = env
+    odd = home / ".gemini/settings.json"
+    odd.parent.mkdir(exist_ok=True)
+    odd.write_text('{"half": "\\ud83d"}')
+    before = odd.read_bytes()
+    r = cli(env, "setup", "--no-sign")
+    assert r.exit_code == 2 and "no hooks for gemini-cli" in r.output, r.output
+    assert odd.read_bytes() == before and (home / ".rigseal/machine.lock").exists()
