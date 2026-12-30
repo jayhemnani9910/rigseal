@@ -7,15 +7,15 @@ import os
 import subprocess
 from pathlib import Path
 
-from rigseal.model import Item, tree_digest
+from rigseal.model import Item, hash_tree, tree_digest
 
 
-def ignored(groups: list[tuple[Path, list[str]]]) -> set[str]:
+def ignored(project: Path, groups: list[tuple[Path, list[str]]]) -> set[str]:
     """Those of the paths git ignores, given per folder they belong to. Without git, or outside a repo, none."""
     groups = [g for g in groups if g[1]]
     if not groups:
         return set()
-    everything = _ask_git(groups[0][0], [p for _, paths in groups for p in paths])
+    everything = _ask_git(project, [p for _, paths in groups for p in paths])
     if everything is not None:
         return everything
     # One path in a submodule or outside the repo makes git refuse them all: ask per folder, in the repo it is in.
@@ -24,25 +24,35 @@ def ignored(groups: list[tuple[Path, list[str]]]) -> set[str]:
 
 def _ask_git(folder: Path, paths: list[str]) -> set[str] | None:
     real = {p: os.path.join(os.path.realpath(os.path.dirname(p)), os.path.basename(p)) for p in paths}  # git refuses to go through a linked folder
-    git = ["git", "-C", str(folder), "-c", "core.fsmonitor=false", "check-ignore", "-z", "--stdin"]
+    found = _git(folder, ["check-ignore", "-z", "--stdin"], b"\0".join(map(os.fsencode, real.values())))
+    return None if found is None else {p for p, r in real.items() if r in found}
+
+
+def _git(folder: Path, args: list[str], stdin: bytes = b"") -> set[str] | None:
+    """The paths git prints, None if it refuses. Inside a git hook, GIT_DIR and the like would point it elsewhere."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k.startswith("GIT_CONFIG")}
     try:
-        out = subprocess.run(git, input=b"\0".join(map(os.fsencode, real.values())), capture_output=True, timeout=30, check=False)
+        out = subprocess.run(["git", "-C", str(folder), "-c", "core.fsmonitor=false", *args], input=stdin, capture_output=True, timeout=30, check=False, env=env)
     except (OSError, subprocess.SubprocessError):
         return set()
-    if out.returncode > 1:
-        return None
-    found = {os.fsdecode(p) for p in out.stdout.split(b"\0") if p}
-    return {p for p, r in real.items() if r in found}
+    return None if out.returncode > 1 else {os.fsdecode(p) for p in out.stdout.split(b"\0") if p}
 
 
-def drop_ignored(items: list[Item]) -> None:
+def drop_ignored(items: list[Item], project: Path) -> None:
     """Take ignored files out of the project's skill folders. If that would leave nothing, the skill is somebody's own,
     kept out of git as a whole: it stays as it is."""
     trees = {}
     for item in items:
+        if item.scope == "project" and item.details.get("truncated"):  # don't let ignored files use up the limit
+            skip = _git(Path(item.path), ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]) or set()
+            tree = hash_tree(Path(item.path), frozenset("/" + p.rstrip("/") for p in skip))
+            if any(not f.path.endswith(".git/*") for f in tree.files):
+                item.files, item.sha256 = tree.files, tree.sha256
+                if not tree.truncated:
+                    del item.details["truncated"]
         if item.scope == "project" and item.files and os.path.isdir(item.path):
             trees[id(item)] = {f.path: os.path.join(item.path, f.path) for f in item.files if not f.path.endswith(".git/*")}
-    gone = ignored([(Path(i.path), list(trees[id(i)].values())) for i in items if id(i) in trees])
+    gone = ignored(project, [(Path(i.path), list(trees[id(i)].values())) for i in items if id(i) in trees])
     for item in items:
         paths = trees.get(id(item), {})
         out = {name for name, path in paths.items() if path in gone}

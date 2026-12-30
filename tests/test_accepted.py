@@ -431,3 +431,37 @@ def test_a_submodule_skill_does_not_undo_the_filter_for_the_others(skill, tmp_pa
     write(project / ".claude/skills/pdf/__pycache__/x.pyc", "x")
     write(project / ".claude/skills/sub/run.log", "x")
     assert pending(home, project) == {}
+
+
+def test_a_big_ignored_folder_does_not_use_up_the_file_cap(skill, monkeypatch):
+    home, project = skill
+    monkeypatch.setattr("rigseal.model.MAX_TREE_FILES", 10)
+    for i in range(20):
+        write(project / f".claude/skills/pdf/.venv/{i}", "x")
+    write(project / ".gitignore", ".venv/\n")
+    assert pending(home, project) == {}
+    write(project / ".claude/skills/pdf/x.py", "changed")
+    assert "claude-code/project/skill/pdf" in pending(home, project)
+
+
+def test_check_inside_a_git_hook(skill, monkeypatch):
+    """Git sets GIT_DIR for its hooks, which would make every folder look like the top of the repo."""
+    home, project = skill
+    write(project / ".claude/skills/pdf/__pycache__/x.pyc", "x")
+    monkeypatch.setenv("GIT_DIR", str(project / ".git"))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(project / ".git/index"))
+    assert pending(home, project) == {}
+
+
+def test_a_skill_with_its_own_git_inside_an_ignored_folder(skill):
+    home, project = skill
+    own = project / ".claude/skills/own"
+    write(own / "SKILL.md", "x")
+    write(own / ".gitignore", "*.log\n")
+    subprocess.run(["git", "init", "-q", str(own)], check=True)
+    write(project / ".gitignore", ".claude/\n")
+    cli(home, project, "approve", "--no-sign", "-y")
+    write(own / "run.log", "x")
+    first = pending(home, project)
+    write(project / ".claude/skills/a/SKILL.md", "x")  # sorts before it
+    assert pending(home, project).keys() - first.keys() == {"claude-code/project/skill/a"}

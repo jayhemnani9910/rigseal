@@ -9,6 +9,7 @@ import os
 import re
 import shlex
 from collections.abc import Iterator
+from itertools import product
 from pathlib import Path
 
 from rigseal.capabilities import CODE_SUFFIXES, SHELL_SUFFIXES
@@ -39,11 +40,11 @@ def script_items(items: list[Item], home: Path, project: Path | None) -> list[It
         for words, base in _commands(item, root, home, here):
             # A command can name the folder it starts in: `cd x && ./y.sh`, `uv --directory x run y.py`.
             bases = [base, *(d for w in words if (d := _folder(w, base, tops, home, here)))]
-            for word in words:
-                hit = next(((p, t) for b in bases for t in tops if (p := _script(word, b, t, home, here))), None)
-                if hit is None or not folders.isdisjoint(hit[0].parents):
+            # Which folder it really starts in is not known: a name found in two of them counts in both.
+            for word, start, top in product(words, bases, tops):
+                path = _script(word, start, top, home, here)
+                if path is None or not folders.isdisjoint(path.parents):
                     continue
-                path, top = hit
                 if item.scope == "user" and path.name == "rigseal":  # the hook setup adds
                     continue
                 name = ("~/" if top == home else "") + path.relative_to(top).as_posix()
@@ -52,7 +53,7 @@ def script_items(items: list[Item], home: Path, project: Path | None) -> list[It
                     outside = item.scope == "project" and common.escapes(path, top)
                     make = common.link_item if outside else common.single_file
                     found[key] = make(item.agent, path, item.scope, "script", name)
-    left_out = ignored([(project, [i.path]) for i in found.values() if i.scope == "project"]) if project else set()
+    left_out = ignored(project, [(project, [i.path]) for i in found.values() if i.scope == "project"]) if project else set()
     return [i for i in found.values() if i.path not in left_out]
 
 
