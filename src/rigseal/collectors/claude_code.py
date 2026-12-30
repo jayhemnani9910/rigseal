@@ -7,7 +7,8 @@ from functools import partial
 from pathlib import Path
 
 from rigseal.collectors import common
-from rigseal.model import Item, tree_digest
+from rigseal.collectors.gitignore import ignored_in
+from rigseal.model import Item, hashing, tree_digest
 from rigseal.readers import read_json
 
 AGENT = "claude-code"
@@ -118,6 +119,9 @@ def _project_keys(project: Path) -> list[Path]:
 # What a marketplace entry says about a plugin without changing what it does.
 ENTRY_INFO = ("name", "source", "description", "version", "author", "category", "tags", "keywords", "homepage", "repository", "license", "strict", "relativeSource", "displayName")
 
+# Written by rigseal into a plugin's own repo, after hashing it.
+OWN_FILES = frozenset({"/rigseal.lock", "/rigseal.lock.sig"})
+
 
 def _plugins(root: Path) -> list[Item]:
     path = root / "installed_plugins.json"
@@ -130,42 +134,52 @@ def _plugins(root: Path) -> list[Item]:
         for inst in installs if isinstance(installs, list) else [installs]:  # the first file format had one record, not a list
             if not isinstance(inst, dict):
                 continue
-            where, entry = _source(root, name, inst) or (inst.get("installPath"), (path, inst.get("entryDeclarations")))
+            live = _source(root, name)
+            where, entry = live or (inst.get("installPath"), (path, inst.get("entryDeclarations")))
             details = {"version": inst.get("version"), "plugin_scope": inst.get("scope")}
             if inst.get("gitCommitSha"):
                 details["git_commit"] = inst["gitCommitSha"]
             # No path, or a relative one, would hash whatever folder rigseal was started in.
             if isinstance(where, str) and Path(where).is_absolute() and Path(where).is_dir():
-                items.append(common.tree_item(AGENT, Path(where), "plugin", "plugin", name, details))
+                skip = OWN_FILES | ignored_in(Path(where)) if live and hashing() else frozenset()  # a folder somebody works in
+                items.append(common.tree_item(AGENT, Path(where), "plugin", "plugin", name, details, skip))
                 declared = {k: v for k, v in entry[1].items() if k not in ENTRY_INFO} if isinstance(entry[1], dict) else {}
                 if declared:  # servers, hooks and more can sit in the marketplace's entry, outside the plugin's folder
                     item = common.settings_item(AGENT, entry[0], declared, "plugin", RISKY_SETTINGS_KEYS)
                     item.name = name
                     items.append(item)
-                items += common.plugin_mcp(AGENT, Path(where), name.split("@")[0], entry=(entry[0], declared))
+                items += common.plugin_mcp(AGENT, Path(where), _plugin_name(Path(where), name.split("@")[0]), entry=(entry[0], declared))
             else:
                 details["missing"] = True
                 items.append(Item(AGENT, "plugin", "plugin", name, where if isinstance(where, str) else "", tree_digest([]), [], details))
     return items
 
 
-def _source(root: Path, name: str, inst: dict) -> tuple[str, tuple[Path, object]] | None:
-    """A plugin from a marketplace that is a folder on this machine runs from that folder, not from the installed copy,
-    and its marketplace entry is read there too. None for every other plugin."""
+def _plugin_name(folder: Path, default: str) -> str:
+    """Claude Code names a plugin's servers after the plugin's own manifest, not after its marketplace entry."""
+    name = (read_json(folder / common.MANIFEST) or {}).get("name")
+    return name if isinstance(name, str) and name else default
+
+
+def _source(root: Path, name: str) -> tuple[str, tuple[Path, object]] | None:
+    """A plugin from a marketplace on this machine runs from the folder its marketplace lists now, not from the
+    installed copy, and its entry is read there too. None for every other plugin."""
     plugin, _, market = name.rpartition("@")
     known = (read_json(root / "known_marketplaces.json") or {}).get(market)
     source = known.get("source") if isinstance(known, dict) else None
     base = known.get("installLocation") if isinstance(known, dict) else None
-    if not isinstance(source, dict) or source.get("source") != "directory" or not isinstance(base, str) or not Path(base).is_absolute():
+    if not isinstance(source, dict) or source.get("source") not in ("directory", "file") or not isinstance(base, str) or not Path(base).is_absolute():
         return None
     listing = Path(base) / ".claude-plugin" / "marketplace.json"
-    entries = (read_json(listing) or {}).get("plugins")
-    entry = next((e for e in (entries if isinstance(entries, list) else []) if isinstance(e, dict) and e.get("name") == plugin), None)
-    noted = inst.get("entryDeclarations")
-    at = (noted.get("relativeSource") if isinstance(noted, dict) else None) or (entry or {}).get("source")
+    doc = read_json(listing) or {}
+    entries = doc.get("plugins")
+    entry = next((e for e in (entries if isinstance(entries, list) else []) if isinstance(e, dict) and e.get("name") == plugin), {})
+    at = entry.get("source")
+    if isinstance(at, str) and not at.startswith(".") and isinstance(meta := doc.get("metadata"), dict):
+        at = f"{meta.get('pluginRoot') or '.'}/{at}"
     if not isinstance(at, str) or Path(at).is_absolute() or ".." in Path(at).parts or not (Path(base) / at).is_dir():
         return None
-    return str((Path(base) / at).resolve()), (listing, entry) if entry is not None else (root / "installed_plugins.json", noted)
+    return str((Path(base) / at).resolve()), (listing, entry)
 
 
 def _skill_plugins(root: Path, scope: str, within: Path | None = None) -> list[Item]:
@@ -174,8 +188,7 @@ def _skill_plugins(root: Path, scope: str, within: Path | None = None) -> list[I
     for d in common.children(root) if root.is_dir() and not common.escapes(root, within) else []:
         manifest = d / common.MANIFEST
         if manifest.is_file() and not common.escapes(manifest, within):
-            name = (read_json(manifest) or {}).get("name")
-            items += common.plugin_mcp(AGENT, d, name if isinstance(name, str) and name else d.name, scope=scope, within=within)
+            items += common.plugin_mcp(AGENT, d, _plugin_name(d, d.name), scope=scope, within=within)
     return items
 
 
