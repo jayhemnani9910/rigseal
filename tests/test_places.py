@@ -198,3 +198,22 @@ def test_a_signed_setup_in_a_read_only_repo_leaves_a_machine_lock_that_counts(en
     (tmp_path / "other").mkdir()
     r = cli(home, tmp_path / "other", "check")
     assert r.exit_code == 0, r.output
+
+
+def test_a_skill_whose_folder_stayed_empty_is_gone(env):
+    """Git keeps no empty folders: an entry without files would fail in every clone."""
+    home, repo = env
+    write(repo / ".claude/skills/n/SKILL.md", "x")
+    cli(home, repo, "init", "--no-sign")
+    (repo / ".claude/skills/n/SKILL.md").unlink()
+    assert {c["status"] for c in json.loads(cli(home, repo, "diff", "--json").stdout)} == {"removed"}
+    cli(home, repo, "approve", "-y", "--no-sign")
+    assert "skill/n" not in (repo / "rigseal.lock").read_text()
+
+
+def test_an_ignored_skill_in_lower_case_is_kept(env):
+    home, repo = env
+    write(repo / ".gitignore", ".claude/skills/mine/\n")
+    write(repo / ".claude/skills/mine/skill.md", "x")
+    cli(home, repo, "init", "--no-sign")
+    assert "claude-code/project/skill/mine" in (repo / "rigseal.lock").read_text()

@@ -49,13 +49,15 @@ def collect(home: Path, project: Path | None) -> list[Item]:
 
     items += _settings(user / "settings.json", "user")
     items += optional_file(user / "CLAUDE.md", "user", "instructions")
-    items += _user_mcp((user if os.environ.get("CLAUDE_CONFIG_DIR") else home) / ".claude.json", project)
+    older = user / ".config.json"  # still the one Claude Code uses when it is there
+    items += _user_mcp(older if older.is_file() else (user if os.environ.get("CLAUDE_CONFIG_DIR") else home) / ".claude.json", project)
     items += skill_dirs(user / "skills", "user", skip=("synced",))
+    items += _skill_plugins(user / "skills", "plugin")
     items += _synced_skills(user / "skills" / "synced")
     items += files_matching(user / "commands", ".md", "command", "user")
     items += files_matching(user / "agents", ".md", "agent", "user")
     items += files_matching(user / "rules", ".md", "rule", "user")
-    items += _plugins(user / "plugins" / "installed_plugins.json")
+    items += _plugins(user / "plugins")
     items += _synced_plugins(user / "plugins" / "synced")
 
     if project is not None:
@@ -65,6 +67,7 @@ def collect(home: Path, project: Path | None) -> list[Item]:
         mcp_json = project / ".mcp.json"
         items += mcp_items((read_json(mcp_json) or {}).get("mcpServers"), "project", mcp_json)
         items += skill_dirs(pc / "skills", "project", within=project)
+        items += _skill_plugins(pc / "skills", "project", within=project)
         items += files_matching(pc / "commands", ".md", "command", "project", within=project)
         items += files_matching(pc / "agents", ".md", "agent", "project", within=project)
         items += files_matching(pc / "rules", ".md", "rule", "project", within=project)
@@ -112,7 +115,12 @@ def _project_keys(project: Path) -> list[Path]:
     return list(dict.fromkeys((project, top, main)))
 
 
-def _plugins(path: Path) -> list[Item]:
+# What a marketplace entry says about a plugin without changing what it does.
+ENTRY_INFO = ("name", "source", "description", "version", "author", "category", "tags", "keywords", "homepage", "repository", "license", "strict", "relativeSource", "displayName")
+
+
+def _plugins(root: Path) -> list[Item]:
+    path = root / "installed_plugins.json"
     data = read_json(path)
     if data is None:
         return []
@@ -122,17 +130,52 @@ def _plugins(path: Path) -> list[Item]:
         for inst in installs if isinstance(installs, list) else [installs]:  # the first file format had one record, not a list
             if not isinstance(inst, dict):
                 continue
-            where = inst.get("installPath")
+            where, entry = _source(root, name, inst) or (inst.get("installPath"), (path, inst.get("entryDeclarations")))
             details = {"version": inst.get("version"), "plugin_scope": inst.get("scope")}
             if inst.get("gitCommitSha"):
                 details["git_commit"] = inst["gitCommitSha"]
             # No path, or a relative one, would hash whatever folder rigseal was started in.
             if isinstance(where, str) and Path(where).is_absolute() and Path(where).is_dir():
                 items.append(common.tree_item(AGENT, Path(where), "plugin", "plugin", name, details))
-                items += common.plugin_mcp(AGENT, Path(where), name.split("@")[0])
+                declared = {k: v for k, v in entry[1].items() if k not in ENTRY_INFO} if isinstance(entry[1], dict) else {}
+                if declared:  # servers, hooks and more can sit in the marketplace's entry, outside the plugin's folder
+                    item = common.settings_item(AGENT, entry[0], declared, "plugin", RISKY_SETTINGS_KEYS)
+                    item.name = name
+                    items.append(item)
+                items += common.plugin_mcp(AGENT, Path(where), name.split("@")[0], entry=(entry[0], declared))
             else:
                 details["missing"] = True
                 items.append(Item(AGENT, "plugin", "plugin", name, where if isinstance(where, str) else "", tree_digest([]), [], details))
+    return items
+
+
+def _source(root: Path, name: str, inst: dict) -> tuple[str, tuple[Path, object]] | None:
+    """A plugin from a marketplace that is a folder on this machine runs from that folder, not from the installed copy,
+    and its marketplace entry is read there too. None for every other plugin."""
+    plugin, _, market = name.rpartition("@")
+    known = (read_json(root / "known_marketplaces.json") or {}).get(market)
+    source = known.get("source") if isinstance(known, dict) else None
+    base = known.get("installLocation") if isinstance(known, dict) else None
+    if not isinstance(source, dict) or source.get("source") != "directory" or not isinstance(base, str) or not Path(base).is_absolute():
+        return None
+    listing = Path(base) / ".claude-plugin" / "marketplace.json"
+    entries = (read_json(listing) or {}).get("plugins")
+    entry = next((e for e in (entries if isinstance(entries, list) else []) if isinstance(e, dict) and e.get("name") == plugin), None)
+    noted = inst.get("entryDeclarations")
+    at = (noted.get("relativeSource") if isinstance(noted, dict) else None) or (entry or {}).get("source")
+    if not isinstance(at, str) or not (Path(base) / at).is_dir():
+        return None
+    return str((Path(base) / at).resolve()), (listing, entry if entry is not None else noted)
+
+
+def _skill_plugins(root: Path, scope: str, within: Path | None = None) -> list[Item]:
+    """A skill folder with a plugin manifest, as `claude plugin init` makes, is loaded as a plugin, servers included."""
+    items = []
+    for d in common.children(root) if root.is_dir() and not common.escapes(root, within) else []:
+        manifest = d / common.MANIFEST
+        if manifest.is_file() and not common.escapes(manifest, within):
+            name = (read_json(manifest) or {}).get("name")
+            items += common.plugin_mcp(AGENT, d, name if isinstance(name, str) and name else d.name, scope=scope, within=within)
     return items
 
 

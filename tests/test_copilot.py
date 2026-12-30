@@ -150,7 +150,7 @@ def test_a_stray_file_among_the_profiles_is_no_error(env):
 
 def test_the_hook_command_denies_with_exit_code_2(env):
     payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "user-query", "cwd": str(env[1])})
-    r = CliRunner().invoke(app, ["hook", "copilot"], input=payload, env={"HOME": str(env[0])})
+    r = CliRunner().invoke(app, ["hook", "copilot", "--home", str(env[0])], input=payload)
     assert r.exit_code == 2 and "denied" in r.stderr
 
 

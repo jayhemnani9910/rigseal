@@ -163,20 +163,29 @@ def servers_in(path: Path) -> dict:
     return wrapped if isinstance(wrapped, dict) else {n: c for n, c in doc.items() if isinstance(c, dict)}
 
 
-def plugin_mcp(agent: str, plugin_dir: Path, plugin: str) -> list[Item]:
-    """MCP servers a plugin ships. Claude Code reads `.mcp.json` at the plugin root first, then what
-    `.claude-plugin/plugin.json` lists under `mcpServers`: a .json path, an inline map, or a list of those.
-    A later server replaces an earlier one of the same name. Named `plugin:server`, as the agents show them.
-    Packaged bundles (.mcpb, .dxt, URLs) are not opened: the plugin's own hash covers a bundle file."""
-    manifest = plugin_dir / ".claude-plugin" / "plugin.json"
-    declared = (read_json(manifest) or {}).get("mcpServers")
-    root = plugin_dir / ".mcp.json"
-    found: dict[str, tuple[Path, object]] = {n: (root, c) for n, c in servers_in(root).items()}
+MANIFEST = ".claude-plugin/plugin.json"
+
+
+def plugin_mcp(agent: str, plugin_dir: Path, plugin: str, manifests: tuple[str, ...] = (MANIFEST,), roots: tuple[str, ...] = (".mcp.json",),
+               entry: tuple[Path, dict] | None = None, scope: str = "plugin", within: Path | None = None) -> list[Item]:  # fmt: skip
+    """MCP servers a plugin ships: those in its `roots` files, then what its manifest lists under `mcpServers`: a .json
+    path, an inline map, or a list of those. The first of `manifests` that exists counts; without one, the marketplace's
+    `entry` for the plugin does. A later server replaces an earlier one of the same name. Named `plugin:server`, as the
+    agents show them. Packaged bundles (.mcpb, .dxt, URLs) are not opened: the plugin's own hash covers a bundle file."""
+
+    def ours(path: Path) -> bool:
+        return path.is_file() and not escapes(path, within)
+
+    where, manifest = next(((plugin_dir / m, read_json(plugin_dir / m) or {}) for m in manifests if ours(plugin_dir / m)), entry or (plugin_dir, {}))
+    declared = manifest.get("mcpServers")
+    found: dict[str, tuple[Path, object]] = {}
+    for root in (plugin_dir / r for r in roots if ours(plugin_dir / r)):
+        found.update({n: (root, c) for n, c in servers_in(root).items()})
     for shape in declared if isinstance(declared, list) else [declared]:
         if isinstance(shape, dict):
-            found.update({n: (manifest, c) for n, c in shape.items()})
+            found.update({n: (where, c) for n, c in shape.items()})
         elif isinstance(shape, str) and shape.lower().endswith(".json"):
             path = (plugin_dir / shape).resolve()
             if path.is_relative_to(plugin_dir.resolve()):
                 found.update({n: (path, c) for n, c in servers_in(path).items()})
-    return [mcp_item(agent, f"{plugin}:{n}", c, "plugin", where) for n, (where, c) in sorted(found.items())]
+    return [mcp_item(agent, f"{plugin}:{n}", c, scope, path) for n, (path, c) in sorted(found.items())]
