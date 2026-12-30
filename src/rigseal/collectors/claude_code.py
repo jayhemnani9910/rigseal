@@ -147,8 +147,12 @@ def _plugins(root: Path) -> list[Item]:
                 details["git_commit"] = inst["gitCommitSha"]
             # No path, or a relative one, would hash whatever folder rigseal was started in.
             if isinstance(where, str) and Path(where).is_absolute() and Path(where).is_dir():
-                skip = OWN_FILES | ignored_in(Path(where)) if live and hashing() else frozenset()  # a folder somebody works in
-                items.append(common.tree_item(AGENT, Path(where), "plugin", "plugin", name, details, skip))
+                tree = partial(common.tree_item, AGENT, Path(where), "plugin", "plugin", name, details)
+                if live and hashing():  # a folder somebody works in. If git ignores all of it, that is the built plugin.
+                    item = tree(OWN_FILES | ignored_in(Path(where)))
+                    items.append(item if item.files else tree(OWN_FILES))
+                else:
+                    items.append(tree())
                 declared = {k: v for k, v in entry[1].items() if k not in ENTRY_INFO} if isinstance(entry[1], dict) else {}
                 if declared:  # servers, hooks and more can sit in the marketplace's entry, outside the plugin's folder
                     item = common.settings_item(AGENT, entry[0], declared, "plugin", RISKY_SETTINGS_KEYS)

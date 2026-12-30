@@ -330,3 +330,16 @@ def test_the_gate_does_not_ask_git_about_plugins(own_repo, monkeypatch):
     cli(own_repo, "init", "--no-sign")
     monkeypatch.setattr(gitignore, "_git", lambda *a, **k: pytest.fail("the gate must stay fast"))
     assert not denied(own_repo, "claude-code", "mcp__plugin_a_db__x")
+
+
+@pytest.mark.parametrize("rule", ["dist/", "dist/*", "*"])
+def test_a_plugin_git_ignores_as_a_whole_still_counts(own_repo, rule):
+    """Built into dist/, say: the ignored files are the plugin."""
+    home, repo = own_repo
+    write(repo / ".gitignore", rule + "\n")
+    write(repo / ".claude-plugin/marketplace.json", {"plugins": [{"name": "a", "source": "./dist"}]})
+    write(repo / "dist/skills/s/SKILL.md", "x")
+    cli(own_repo, "init", "--no-sign")
+    assert cli(own_repo, "check").exit_code == 0
+    write(repo / "dist/skills/s/SKILL.md", "y")
+    assert cli(own_repo, "check").exit_code == 1
