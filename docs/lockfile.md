@@ -55,7 +55,7 @@ A missing `rigseal.lock` counts as empty, so in a fresh clone every project-leve
 |---|---|
 | `added` | in the inventory, not in the lock |
 | `removed` | in the lock, gone from the inventory |
-| `changed` | `sha256` differs, or a fact in `details` that the hash doesn't cover; the change lists files added, removed and changed, and detail keys changed |
+| `changed` | `sha256` differs, or a fact in `details` that the hash doesn't cover; the change lists files added, removed and changed, and detail keys changed. With `lock_unaccepted` in the JSON, it is compared with an entry of `rigseal.lock` that this machine never accepted |
 | `outdated` | the item is as approved, but the `details` or `files` in the lock are not what rigseal reads from it now. An older rigseal wrote the entry, or someone edited it to look harmless. `check` fails and `diff` shows it; the hooks and `watch` ignore it |
 | `unaccepted` | the item matches `rigseal.lock`, but nobody accepted any state of it on this machine (if somebody did, it is `changed`, against the machine lock). `approve` accepts it and leaves the repo lock as it is. Not shown with `check --repo` |
 

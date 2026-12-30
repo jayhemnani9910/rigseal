@@ -241,6 +241,7 @@ class Change:
     sha256: str = ""  # the item's current hash, empty once removed
     before: dict = field(default_factory=dict)  # the details in the lock
     after: dict = field(default_factory=dict)  # the details now
+    lock_unaccepted: bool = False  # what it is compared with was never approved on this machine
 
     def to_dict(self) -> dict:
         return {k: v for k, v in self.__dict__.items() if k not in ("sha256", "before", "after") and (v or k in ("key", "status", "lock"))}

@@ -159,13 +159,15 @@ def print_changes(found: list[lk.Change], findings: dict[str, list[Finding]], al
         for f in findings.get(c.key, []):
             out.print(f"    {finding_line(f)}")
         kind = c.key.split("/", 3)[2]
-        if c.status in ("added", "unaccepted") and (notes := _notes(kind, c.after)):
+        if (c.status in ("added", "unaccepted") or c.lock_unaccepted) and (notes := _notes(kind, c.after)):
             out.print(f"    {safe(notes)}")
         if c.status == "outdated":
             out.print("    The files are as approved, but what the lock says about them is not what rigseal reads now.")
             out.print("    An older rigseal wrote the entry, or someone edited it. `rigseal approve` writes it again.")
         elif c.status != "changed":
             continue
+        if c.lock_unaccepted:
+            out.print("    What the repo's lock has isn't approved on this machine either, so look at the whole item, not only at this:")
         groups = (("changed", c.files_changed), ("new" if kind == "settings" else "new file", c.files_added), ("gone", c.files_removed))
         if kind == "settings" and c.files_removed == [c.key.rsplit("/", 1)[-1]]:
             if c.status == "outdated":
