@@ -8,7 +8,7 @@ ConfigChange keeps a drifted settings or skill file out of the running session.
 from __future__ import annotations
 
 import re
-from collections.abc import Container
+from collections.abc import Container, Iterable
 from pathlib import Path
 
 from rigseal.lock import Change
@@ -148,11 +148,67 @@ def _resource(payload: dict, drifted: dict[str, Change], note: str | None, known
     return _claude_deny(_deny_text(c, note) + ("" if named and c is drifted.get(name) else " This call can't be tied to a server rigseal knows.")), 0
 
 
+def unknown_server(agent: str, payload: dict, paths: Iterable[str], listed: list[str], strict: bool) -> str | None:
+    """The server a call goes to when it is in no config rigseal read (`paths`) and not `listed` by the user, else None.
+    None too when the call doesn't tell. `strict`: also a VS Code tool that can't be tied to a known server."""
+    tool = str(payload.get("tool_name") or "")
+    if agent == "copilot":
+        ours = [p[3] for k in paths if (p := _parts(k))[2] == "mcp" and (p[0] in ("copilot-cli", "vscode") or p[:2] == ("claude-code", "project"))]
+        if tool.startswith("mcp_"):  # the name in the middle is the server's own, so an approved one can look unknown
+            known = any((n := _norm(name)) and _norm(tool[4:]).startswith(n + "_") for name in [*ours, *listed])
+            return None if known or not strict else tool
+        return None if any(_copilot_server(name, tool) for name in [*ours, *listed]) else tool
+    known = {*drifted_servers([Change(k, "known", "") for k in paths], agent), *map(_norm, listed)}
+    args = payload.get("tool_input")
+    if agent == "cursor":
+        name = payload.get("mcp_server_name")
+    elif agent == "gemini-cli":
+        info = payload.get("mcp_context")
+        name = info.get("server_name") if isinstance(info, dict) else None
+    elif not tool.startswith("mcp__"):  # a resource tool, or a skill, whose name can be a plugin's as well
+        name = args.get("server") if isinstance(args, dict) and "resource" in tool.lower() else None
+    elif agent == "codex":
+        names = _codex_names(tool)
+        return None if any(n in known for n in names) else next(iter(names), tool)
+    else:
+        info = payload.get("mcp_server")
+        name = info.get("name") if isinstance(info, dict) else None
+        if _server_in_tool(tool, known) in known:
+            return None
+        name = name or tool.removeprefix("mcp__").split("__")[0]
+    return name if isinstance(name, str) and name.strip() and _norm(name) not in known else None
+
+
+def unknown_text(name: str, settings: Path, denied: bool) -> str:
+    text = f'rigseal: MCP server "{show(name)}" is in no config file rigseal reads, so nobody approved it' + (", and your settings deny such servers." if denied else " and a change to it goes unnoticed.")
+    if denied:
+        return f'{text} If you trust it, add its name to the list "unknown_servers" in {show(settings, 200)} yourself. An agent must not do that.'
+    return f'{text} To allow only servers you name, put {{"unknown_servers": ["name"]}} in {show(settings, 200)}.'
+
+
+def deny(agent: str, text: str) -> tuple[dict | None, str | None, int]:
+    """(stdout JSON, stderr, exit code) that keeps this agent from making the call."""
+    if agent == "copilot":
+        return None, text, 2
+    if agent == "cursor":
+        return {"permission": "deny", "user_message": text, "agent_message": text}, None, 0
+    if agent == "gemini-cli":
+        return {"decision": "deny", "reason": text}, None, 0
+    return _claude_deny(text), None, 0
+
+
+def warn(agent: str, text: str) -> dict:
+    """Shown to the user. Leaves the agent's own permission question as it is."""
+    if agent == "copilot":  # Copilot CLI shows a progress line, VS Code a systemMessage
+        return {"type": "progress", "message": text, "systemMessage": text}
+    return {"permission": "allow", "user_message": text} if agent == "cursor" else {"systemMessage": text}
+
+
 def _claude_deny(reason: str) -> dict:
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}
 
 
-def _server_in_tool(tool: str, drifted: dict[str, Change]) -> str:
+def _server_in_tool(tool: str, drifted: Container[str]) -> str:
     """The server part of `mcp__<server>__<tool>`, normalized. Names can hold `__`, so every `__` is tried as the
     end of the server name, longest first, and a drifted server wins."""
     rest = tool.removeprefix("mcp__")[:512]

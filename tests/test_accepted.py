@@ -816,6 +816,18 @@ def test_approving_all_in_a_worktree_records_its_unchanged_local_items(env, tmp_
     assert list(pending(home, tree).values()) == ["removed"]
 
 
+def test_an_unsigned_repo_lock_is_approved_once_by_someone_who_signs(env, tmp_path, key):
+    """My machine has a signer list. A repo whose lock nobody signed is like any other clone: approve it once, no refusal."""
+    home, project = env
+    write(tmp_path / "gitconfig", f"[user]\n\temail = me@example.com\n\tsigningkey = {key}\n[gpg]\n\tformat = ssh\n")
+    assert cli(home, tmp_path / "empty", "init", "--force").exit_code == 0
+    assert (home / ".rigseal/allowed_signers").exists() and not (project / "rigseal.lock.sig").exists()
+    assert denied(home, project) and pending(home, project)["claude-code/project/mcp/db"] == "unaccepted"
+    r = cli(home, project, "approve", "-y")
+    assert r.exit_code == 0 and not denied(home, project), r.output
+    assert cli(home, project, "check").exit_code == 0
+
+
 def test_an_unsigned_machine_lock_is_not_blamed_on_a_missing_file(env):
     home, project = env
     r = cli(home, project, "check", "--require-signature")

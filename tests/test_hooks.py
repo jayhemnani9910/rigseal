@@ -125,7 +125,7 @@ def test_input_that_cannot_be_read_blocks(env):
 
 
 def denied(reply) -> bool:
-    return bool(reply) and reply["hookSpecificOutput"]["permissionDecision"] == "deny"
+    return bool(reply) and reply.get("hookSpecificOutput", {}).get("permissionDecision") == "deny"
 
 
 def claude_tool(found, tool, name=None):
@@ -353,7 +353,8 @@ def test_codex_odd_server_names_cannot_dodge_the_gate(codex_env, name):
 def test_codex_long_tool_name_denied_while_drift_is_pending(codex_env):
     home, _ = codex_env
     long_tool = "mcp__" + "x" * 90 + "_0123456789ab__t"
-    assert codex_call(codex_env, long_tool) == (0, None)
+    code, reply = codex_call(codex_env, long_tool)
+    assert code == 0 and list(reply) == ["systemMessage"]  # in no config: a warning
     change_codex_db(home)
     assert codex_call(codex_env, long_tool)[1]["hookSpecificOutput"]["permissionDecision"] == "deny"
 

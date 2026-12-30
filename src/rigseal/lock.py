@@ -34,6 +34,10 @@ def machine_lock_path(home: Path) -> Path:
     return rigseal_dir(home) / "machine.lock"
 
 
+def settings_path(home: Path) -> Path:
+    return rigseal_dir(home) / "settings.json"
+
+
 def repo_lock_path(project: Path) -> Path:
     return project / REPO_LOCK_NAME
 

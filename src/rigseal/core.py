@@ -5,12 +5,14 @@ Kept free of typer and rich, so a hook (run before every MCP call) starts fast."
 from __future__ import annotations
 
 import _thread
+import hashlib
 import json
 import os
 import re
 import signal
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
@@ -24,6 +26,7 @@ from rigseal.collectors import AGENTS_OF, COLLECTORS
 from rigseal.collectors.gitignore import is_ignored, is_sparse, tracked
 from rigseal.collectors.scripts import script_items
 from rigseal.model import CollectError, Item, hash_file, one_scan
+from rigseal.readers import read_json
 from rigseal.signing import SignError
 
 
@@ -333,6 +336,35 @@ def planted_lock_dir(home: Path, where: Path) -> str | None:
     return None
 
 
+def unknown_servers(home: Path) -> tuple[bool, list[str]]:
+    """(deny MCP servers rigseal knows nothing of, the names that are fine), from the user's settings.json.
+    What can't be understood is an error, so the gate stays shut: a typo must not turn the setting off."""
+    path = lk.settings_path(home)
+    if (settings := read_json(path)) is None:
+        return False, []
+    value = settings.get("unknown_servers", "warn")
+    listed = isinstance(value, list) and all(isinstance(n, str) and n.strip() for n in value)
+    if settings.keys() - {"unknown_servers"} or not (listed or value in ("warn", "deny")):
+        raise CollectError(f'{path} can only hold "unknown_servers": "warn", "deny" or a list of server names')
+    return value != "warn", value if isinstance(value, list) else []
+
+
+def _first_today(home: Path, agent: str, name: str) -> bool:
+    """Whether this warning wasn't given in the last 24 hours. An empty file in the cache folder remembers it."""
+    mark = cache_path(home).parent / "warned" / hashlib.sha256(f"{agent}/{name}".encode("utf-8", "replace")).hexdigest()[:32]
+    try:
+        if time.time() - mark.stat().st_mtime < 24 * 3600:
+            return False
+    except OSError:
+        pass
+    try:
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.touch()
+    except OSError:
+        pass  # then it is given again
+    return True
+
+
 GATE_SECONDS = 20  # the hooks are installed with 30, and some agents let the call through once that has passed
 
 
@@ -380,6 +412,7 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
         if planted := next((p for f in folders if (p := planted_lock_dir(home, f))), None):
             raise CollectError(planted)  # don't read a lock the repo may have written: it can be huge or hostile
         found, paths, notes, no_lock = [], {}, [], False
+        strict, listed = unknown_servers(home.expanduser()) if gate else (False, [])
         with _within(GATE_SECONDS) if gate else nullcontext():
             for top in dict.fromkeys(project_root(f, home) if f.is_dir() else home for f in folders):
                 ctx = load_ctx(home, top, errors, files=not gate)
@@ -397,7 +430,8 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
         broken = next((errors[a] for a in hooks.LOADS.get(agent, (agent,)) if a in errors), None)
     except (Exception, KeyboardInterrupt) as e:  # noqa: BLE001  never crash the agent, and never let a failed check open the MCP gate
         found, note, paths, broken = [], f"rigseal could not check the agent setup: {e}", {}, str(e) or type(e).__name__
-        no_lock = False  # broken already denies
+        no_lock, strict, listed = False, False, []  # broken already denies
+    err = None
     try:
         if no_lock:
             # The hook is installed, so the lock was deleted or setup never finished. Deleting a file must not open the gate.
@@ -408,12 +442,18 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
         elif agent == "codex":
             reply, code = hooks.codex(payload, found, paths, note, broken)
         elif agent == "copilot":
-            reply, denied, code = hooks.copilot(payload, found, note, broken)
-            return (json.dumps(reply) if reply is not None else None), denied, code
+            reply, err, code = hooks.copilot(payload, found, note, broken)
         elif agent == "gemini-cli":
             reply, code = hooks.gemini(payload, found, note, broken)
         else:
             reply, code = hooks.cursor(payload, found, note, broken)
-        return (json.dumps(reply) if reply is not None else None), None, code
+        passes = gate and not broken and code == 0 and (reply is None or reply.get("permission") == "allow")
+        if passes and (name := hooks.unknown_server(agent, payload, paths, listed, strict)):
+            text = hooks.unknown_text(name, lk.settings_path(home), strict)
+            if strict:
+                reply, err, code = hooks.deny(agent, text)
+            elif _first_today(home, agent, name):
+                reply = hooks.warn(agent, f"{text} {hooks.show(note, 600)}" if note else text)
+        return (json.dumps(reply) if reply is not None else None), err, code
     except Exception as e:  # noqa: BLE001  a reply that can't be built must not read as "allow"
         return None, f"rigseal: could not answer the hook: {hooks.show(e, 300)}", 2
