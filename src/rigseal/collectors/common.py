@@ -130,6 +130,8 @@ def settings_item(agent: str, path: Path, data: dict, scope: str, risky_keys: tu
     details: dict = {"risky_keys": [k for k in risky_keys if k in data]}
     if isinstance(data.get("hooks"), dict):
         details["hook_events"] = sorted(data["hooks"])
+    if any("\0" in k for k in data):  # tree_digest puts one between a name and its hash: two files could look the same
+        raise CollectError(f"{path} has a key with a NUL character in it")
     files = [FileHash(k, hash_json(v)) for k, v in sorted(data.items()) if k not in ignore]
     return Item(agent, scope, "settings", path.name, str(path), tree_digest(files), files, details, raw=data)
 
