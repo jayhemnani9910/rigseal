@@ -37,7 +37,7 @@ runs:
         COLUMNS: "200"
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
       run: |
-        args=(check --repo)
+        args=(check --repo -p .)  # this folder, also when the pull request deleted its lock
         [ "$REQUIRE_SIG" = "true" ] && args+=(--require-signature)
         # A PR must not be able to change the signer list it is checked against, so use the base branch's copy.
         signers="$RUNNER_TEMP/rigseal-allowed-signers"

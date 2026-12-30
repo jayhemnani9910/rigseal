@@ -34,14 +34,14 @@ def run(tmp_path: Path, code: str, **env: str) -> str:
 
 def test_names_from_a_pull_request_are_no_commands_to_github(tmp_path):
     fake = program(tmp_path / "bin/rigseal", 'echo "::error::from stderr" >&2; echo "    ::add-mask::x"; echo "##[error]y"; exit 1\n')
-    lines = run(tmp_path, script("args=(check --repo)"), RIGSEAL=str(fake)).splitlines()
+    lines = run(tmp_path, script("args=(check --repo"), RIGSEAL=str(fake)).splitlines()
     stop = next(n for n, line in enumerate(lines) if line.startswith("::stop-commands::"))
     token = lines[stop].removeprefix("::stop-commands::")
     end = lines.index(f"::{token}::")
     shown = [n for n, line in enumerate(lines) if "error" in line or "add-mask" in line]
     assert len(token) > 20 and shown and all(stop < n < end for n in shown)
     assert (tmp_path / "out").read_text() == "exit-code=1\n"
-    assert token not in run(tmp_path, script("args=(check --repo)"), RIGSEAL=str(fake))  # a new one each time
+    assert token not in run(tmp_path, script("args=(check --repo"), RIGSEAL=str(fake))  # a new one each time
 
 
 @pytest.mark.parametrize(("folder", "marker"), [(".", "<!-- rigseal -->"), ("./", "<!-- rigseal -->"), ("packages/api", "<!-- rigseal: packages/api -->"), ("./packages/api/", "<!-- rigseal: packages/api -->")])
@@ -54,3 +54,9 @@ def test_each_lock_has_a_comment_of_its_own(tmp_path, folder, marker):
     assert ("`rigseal approve -p packages/api`" in body and "`packages/api/rigseal.lock`" in body) == ("packages" in folder)
     assert ("`rigseal approve`" in body) == ("packages" not in folder)
     assert f"startswith({json.dumps(marker)})" in (tmp_path / "gh.txt").read_text()
+
+
+def test_the_action_checks_the_folder_it_was_given(tmp_path):
+    """A pull request that deletes a package's lock must not be checked against the lock at the repo's top."""
+    fake = program(tmp_path / "bin/rigseal", 'echo "args: $*"\n')
+    assert re.search(r"^args: check --repo -p \.$", run(tmp_path, script("args=(check --repo"), RIGSEAL=str(fake)), re.M)
