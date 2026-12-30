@@ -110,7 +110,7 @@ def load_ctx(home: Path, project: Path | None, errors: dict[str, str] | None = N
     machine = lk.read_lock(lk.machine_lock_path(home))
     ctx = Ctx(home, proj, items, lk.split(items, home, proj or home), repo, machine, errors or {})
     if proj and repo:
-        missing = repo.items.keys() - ctx.current.repo.keys()
+        missing = {k for k in repo.items.keys() - ctx.current.repo.keys() if files or "/mcp/" in k}  # the gate reads no others
         if missing and is_sparse(proj):
             ctx.left_out = missing
     return ctx

@@ -56,7 +56,7 @@ def script_items(items: list[Item], home: Path, project: Path | None) -> list[It
                     outside = item.scope == "project" and common.escapes(path, top)
                     make = common.link_item if outside else common.single_file
                     found[key] = make(item.agent, path, item.scope, "script", name)
-    return [i for i in found.values() if i.scope != "project" or not is_ignored(Path(i.path))]
+    return [i for i in found.values() if i.scope != "project" or not (project and is_ignored(Path(i.path), project))]
 
 
 def _commands(item: Item, root: Path, home: Path, project: Path | None) -> Iterator[tuple[list[str], Path]]:

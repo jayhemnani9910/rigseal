@@ -195,7 +195,7 @@ def skill_item(agent: str, d: Path, scope: str, kind: str = "skill", within: Pat
     details: dict = {"has_skill_md": (d / "SKILL.md").is_file()}
     if d.is_symlink():
         details["link"] = os.readlink(d)
-    shared = within is not None and not (details["has_skill_md"] and is_ignored(d / "SKILL.md"))  # else it is your own, and all of it counts
+    shared = within is not None and not (details["has_skill_md"] and is_ignored(d / "SKILL.md", within))  # else it is your own, and all of it counts
     item = tree_item(agent, d, scope, kind, d.name, details, shared=shared)
     _follow_links(item, within, shared)
     return item
@@ -216,7 +216,7 @@ def _follow_links(item: Item, within: Path | None, shared: bool) -> None:
         if not path.is_symlink():
             continue
         real = Path(os.path.realpath(path))
-        if real.is_relative_to(root) or Path(root).is_relative_to(real) or escapes(real, within) or (shared and is_ignored(real)):
+        if real.is_relative_to(root) or Path(root).is_relative_to(real) or escapes(real, within) or (shared and within and is_ignored(real, within)):
             continue
         if real.is_dir():
             tree = hash_tree(real, ignored(real) if shared else frozenset())

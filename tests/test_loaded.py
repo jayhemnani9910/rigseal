@@ -471,3 +471,14 @@ def test_a_folder_and_a_link_to_it_keep_the_folders_name(env):
     write(env[1] / ".claude/rules/a/rule.md", "x")
     (env[1] / ".claude/rules/z").symlink_to("a")
     assert names(claude_code.collect(*env), "rule") == {("project", "a/rule")}
+
+
+def test_the_gate_asks_git_nothing_about_entries_it_never_reads(env, monkeypatch):
+    from rigseal.collectors import gitignore
+    from rigseal.core import load_ctx
+
+    write(env[1] / ".claude/rules/a.md", "x")
+    write(env[1] / "packages/api/.claude/skills/s/SKILL.md", "x")
+    cli(env, "init", "--no-sign")
+    monkeypatch.setattr(gitignore, "_git", lambda *a, **k: pytest.fail("the gate must stay fast"))
+    load_ctx(*env, files=False)
