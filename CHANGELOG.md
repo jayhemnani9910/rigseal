@@ -74,6 +74,7 @@
 - `approve` no longer asks for a signing key when only the machine lock changes and the signed lock is the repo's.
 - Upgrading rigseal no longer makes the hooks report or deny items whose files did not change. Drift is the file hash plus the facts it doesn't cover (a link target, enabled).
 - `check` fails when a lock describes an item wrongly: right hash, but made-up or outdated capabilities, details or file list (`outdated`). A pull request could use that to look harmless. `rigseal approve` writes the entry again.
+- `setup` goes on when it can't rewrite one agent's settings file (say, one with comments). It names the file, sets up the other agents and exits with code 2. Before, it stopped for all.
 
 ## 0.2.0 (2026-12-14)
 

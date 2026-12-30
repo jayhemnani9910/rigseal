@@ -649,12 +649,12 @@ def setup(
     skipped = False
     for item in list(todo):
         if why := hook_config.refuses(item[0]):
-            if item[0].agent != "gemini-cli":
-                raise _fail(why)
-            todo.remove(item)  # Gemini CLI's settings often hold comments: that must not keep the other agents unprotected
+            todo.remove(item)  # say a file with comments: that must not keep the other agents unprotected
             skipped = True
-            err.print(f"[yellow]skipped gemini-cli:[/yellow] {safe(why)}")
+            err.print(f"[yellow]skipped {item[0].agent}:[/yellow] {safe(why)}")
     fresh = ctx.machine is None
+    if skipped and not todo and not any(hook_config.installed(t) for t in hook_config.targets(ctx.home)):
+        raise _fail("that leaves no agent to set up, so nothing was changed.")
     if not todo and not fresh:
         if skipped:
             raise typer.Exit(2)
@@ -693,7 +693,7 @@ def setup(
 
     distrust(ctx)
     pending = {c.key for c in changes(ctx, repo_only=False) if c.status != "outdated"} if ctx.machine else set()  # outdated: as approved, noted by 0.2.0
-    failed = False
+    failed = skipped
     for target, _ in list(todo):
         try:
             hook_config.add(target)
