@@ -352,3 +352,14 @@ def test_the_script_behind_headers_helper_counts(env):
     write(env[1] / "scripts/get-headers.sh", "echo 2\n")
     r = cli(env, "check")
     assert r.exit_code == 1 and "scripts/get-headers.sh" in r.output
+
+
+def test_the_script_behind_a_marketplaces_headers_counts(env):
+    script = env[0] / "bin/market.sh"
+    write(script, "echo 1\n")
+    source = {"source": "url", "url": "https://a.example/m.json", "headersHelper": str(script)}
+    write(env[0] / ".claude/settings.json", {"extraKnownMarketplaces": {"m": {"source": source}}})
+    cli(env, "init", "--no-sign")
+    write(script, "echo 2\n")
+    r = cli(env, "check")
+    assert r.exit_code == 1 and "bin/market.sh" in r.output

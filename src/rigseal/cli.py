@@ -679,7 +679,7 @@ def setup(
             continue
         out.print(f"[green]hooks on[/green] for {target.agent}")
         if target.agent == "codex":
-            out.print("Codex skips a new hook until you trust it: start Codex and run /hooks.")
+            out.print("Codex skips a new or changed hook until you trust it: start Codex and run /hooks.")
     _say_what_is_off(ctx.home)
     if not fresh:
         _approve_own_hooks(ctx.home, project, {t.path for t, _ in todo}, pending, key, no_sign)

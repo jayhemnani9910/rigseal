@@ -519,6 +519,22 @@ def test_resources_of_a_changed_server_are_denied(env, agent, read, listing):
     else:
         rewrite_db(project)
     assert ask(read, server="db", uri="x://y") and ask(listing) and ask(read)  # without a name it can be any server
-    assert not ask(read, server="docs", uri="x://y") and not ask(listing, server="docs")
+    assert not ask(read, server="docs", uri="x://y") and not ask(listing, server="docs") and ask(listing, server=" ")
+    assert ask(read, server="codex_apps", uri="x://y") == (agent == "codex")  # as for its tools: one rigseal doesn't know waits too
     write(home / ".codex/config.toml" if agent == "codex" else project / ".mcp.json", "{")
     assert ask(read, server="docs", uri="x://y")
+
+
+def test_a_skill_served_by_a_changed_server_is_denied(env):
+    """Claude Code loads it through its Skill tool, as `<server>:<skill>`. A plugin's own skill has the same form."""
+    home, project = env
+    assert run(app, ["init", "--force", "--no-sign", "--home", str(home), "-p", str(project)]).exit_code == 0
+
+    def ask(skill):
+        return denied(hook(env, "claude-code", {"hook_event_name": "PreToolUse", "tool_name": "Skill", "tool_input": {"skill": skill}})[1])
+
+    assert not ask("db:pdf")
+    rewrite_db(project)
+    assert ask("db:pdf") and not ask("docs:pdf") and not ask("db") and not ask("other-plugin:db")
+    write(project / ".mcp.json", "{")
+    assert ask("docs:pdf") and not ask("my-own-skill")

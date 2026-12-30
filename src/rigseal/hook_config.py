@@ -26,8 +26,8 @@ GEMINI_COMMAND = "rigseal hook gemini-cli"
 COPILOT_COMMAND = "rigseal hook copilot"
 
 
-# Every MCP call, and the agent's own tools that read a server's resources: ReadMcpResourceTool, read_mcp_resource.
-CLAUDE_MATCHER = "mcp__.*|.*McpResource.*"
+# Every MCP call, and the agent's own tools that read a server's resources (ReadMcpResourceTool, read_mcp_resource) or load its skills.
+CLAUDE_MATCHER = "mcp__.*|.*McpResource.*|^Skill$"
 CODEX_MATCHER = "mcp__.*|.*mcp_resource.*"
 OLD_MATCHER = "mcp__.*"  # what rigseal 0.2.0 installed for both
 
@@ -137,7 +137,7 @@ UP_TO_USER = ("command", "timeout", "timeoutSec")  # a full path to rigseal or a
 
 
 EXACT_MATCHER = re.compile(r"^[A-Za-z0-9_\- ,|]*$")
-MCP_CALLS = ("mcp__*", "*McpResource*")  # every MCP call: no sample can prove that, so only a matcher known to match all counts
+MCP_CALLS = ("mcp__*", "*McpResource*", "Skill")  # every MCP call: no sample can prove that, so only a matcher known to match all counts
 CODEX_MCP_CALLS = ("mcp__*", "*mcp_resource*")
 GEMINI_MCP_CALLS = ("mcp_*",)
 ALL_MCP_MATCHERS = {MCP_CALLS: (None, "", "*", ".*", CLAUDE_MATCHER), CODEX_MCP_CALLS: (None, "", "*", ".*", CODEX_MATCHER), GEMINI_MCP_CALLS: (None, "", "*", ".*", "mcp_")}
@@ -273,13 +273,26 @@ def hooks_off(agent: str, settings: dict, command: str) -> str | None:
     return None
 
 
+def _widen(groups: list, target: Target, event: str) -> None:
+    """The hook 0.2.0 installed gets today's matcher, rather than a second one beside it. Others in its group stay as they are."""
+    for group in list(groups):
+        own = group.get("hooks") if isinstance(group, dict) and group.get("matcher") == OLD_MATCHER else None
+        if not isinstance(own, list):
+            continue
+        for hook in [h for h in own if _runs(h, target.command)]:
+            matcher = target.wanted[event]["matcher"]
+            if len(own) == 1:
+                group["matcher"] = matcher
+            else:
+                own.remove(hook)
+                groups.append({"matcher": matcher, "hooks": [hook]})
+
+
 def add(target: Target) -> None:
     doc = _read(target, write=True)
     hooks = doc.setdefault("hooks", {})
     for event in missing(target):
-        for group in hooks.get(event, []):  # widen the one 0.2.0 put there, rather than add a second
-            if isinstance(group, dict) and group.get("matcher") == OLD_MATCHER and [_runs(h, target.command) for h in group.get("hooks") or []] == [True]:
-                group["matcher"] = target.wanted[event]["matcher"]
+        _widen(hooks.get(event, []), target, event)
         mine = _ours(hooks.get(event, []), target.command, _probe(target, event))
         if mine is None:
             hooks.setdefault(event, []).append(target.wanted[event])
