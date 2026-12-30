@@ -27,7 +27,7 @@ RUNNERS = {"npx": 0, "bunx": 0, "uvx": 0, "pnpx": 0}  # package is the first non
 SPLIT_PROGRAMS = SHELLS | INTERPRETERS | set(RUNNERS) | {"pnpm", "env"}  # read a whole command line in `command` for these
 BASE_URL_ENV = re.compile(r"(_BASE_URL|_API_URL|_ENDPOINT|^HTTPS?_PROXY|^ALL_PROXY)$", re.I)
 # Env that changes which program a hook runs, what it loads, or where rigseal looks for its locks.
-HOOK_ENV = re.compile(r"^(RIGSEAL_\w*|PATH|PYTHON(PATH|HOME|STARTUP)|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_\w+|NODE_OPTIONS|GIT_CONFIG\w*|HOME|CLAUDE_PROJECT_DIR|CLAUDE_CONFIG_DIR|CODEX_HOME|GEMINI_CLI_\w+|XDG_CACHE_HOME|XDG_CONFIG_HOME)$", re.I)
+HOOK_ENV = re.compile(r"^(RIGSEAL_\w*|PATH|PYTHON(PATH|HOME|STARTUP)|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_\w+|NODE_OPTIONS|GIT_CONFIG\w*|HOME|CLAUDE_PROJECT_DIR|CLAUDE_CONFIG_DIR|CODEX_HOME|COPILOT_HOME|GEMINI_CLI_\w+|XDG_CACHE_HOME|XDG_CONFIG_HOME)$", re.I)
 # Bash, Bash(*), and a shell as the command prefix, which also allows any command: Bash(bash:*), Bash(sh *).
 BROAD_BASH = re.compile(rf"^Bash(\((\*|\*\*|\*:\*|({'|'.join(re.escape(s) for s in sorted(SHELLS))})[: ]\*)\))?$")
 NOT_POSIX = {"pwsh", "powershell", "cmd", "cmd.exe"}  # their long single-dash flags aren't clusters
@@ -51,12 +51,17 @@ def _mcp_parts(item: Item) -> tuple[str, list[str]] | None:
             cmd, *args = shlex.split(cmd)
         except ValueError:
             cmd, *args = cmd.split()
-    if _base(cmd) == "env":  # `env A=b npx pkg` runs npx
+    while _base(cmd) == "env":  # `env A=b npx pkg` runs npx
         rest = list(args)
         while rest and (rest[0].startswith("-") or "=" in rest[0]):
-            rest.pop(0)
-        if rest:
-            cmd, *args = rest
+            flag = rest.pop(0)
+            if flag in ("-S", "--split-string") and rest:
+                rest = rest[0].split() + rest[1:]
+            elif flag in ("-u", "--unset", "-C", "--chdir"):
+                rest = rest[1:]
+        if not rest:
+            break
+        cmd, *args = rest
     return cmd, args
 
 

@@ -327,3 +327,19 @@ def test_a_key_kept_in_git_config_gets_a_hint(env, tmp_path):
     r = cli(home, project, "approve", "-y")
     assert r.exit_code == 0 and "--key <file>.pub" in r.output
     assert not (home / ".rigseal/machine.lock.sig").exists()
+
+
+def test_require_signature_lists_what_the_refused_lock_approved(env, tmp_path, key):
+    _, project = env
+    sign_as_author(tmp_path, key)
+    signers(project / ".rigseal/allowed_signers", key)  # a key only the repo itself vouches for
+    r = cli(tmp_path / "ci", project, "check", "--repo", "--require-signature", "--json")
+    doc = json.loads(r.stdout)
+    assert r.exit_code == 1 and doc["signature_problems"] and DB in {c["key"] for c in doc["changes"]}
+
+
+def test_a_merge_conflict_on_the_first_line_says_what_to_do(env):
+    home, project = env
+    lock = project / "rigseal.lock"
+    write(lock, "<<<<<<< HEAD\n" + lock.read_text())
+    assert "merge conflicts" in cli(home, project, "check").output

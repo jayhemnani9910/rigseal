@@ -90,7 +90,7 @@ def _targets(home: Path) -> list[Target]:
         # A file of its own: every hooks/*.json is read, by the Copilot CLI and by VS Code. The matcher keeps Copilot from
         # running it before built-in tools, where a missing rigseal would deny them all. VS Code's older agent ignores it.
         run = {"type": "command", "command": COPILOT_COMMAND, "timeoutSec": 30}
-        wanted = {"SessionStart": dict(run), "PreToolUse": {**run, "matcher": ".*[-/].*"}}
+        wanted = {"SessionStart": dict(run), "PreToolUse": {**run, "matcher": ".*[-/].*|mcp_.*"}}
         found.append(Target("copilot", copilot / "hooks" / "rigseal.json", COPILOT_COMMAND, wanted, {"version": 1}))
     if (home / ".cursor").is_dir():
         wanted = {"sessionStart": {"command": CURSOR_COMMAND}, "beforeMCPExecution": {"command": CURSOR_COMMAND, "failClosed": True}}

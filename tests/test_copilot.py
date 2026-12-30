@@ -135,3 +135,26 @@ def test_setup_writes_its_own_file_and_takes_it_away(env):
     assert "copilot turned off" in cli(env, "status").output
     cli(env, "setup", "--remove")
     assert not path.exists()
+
+
+def test_a_colon_in_a_server_name_does_not_slip_past_the_gate(env):
+    cli(env, "init", "--no-sign")
+    write(env[1] / ".github/mcp.json", {"mcpServers": {"ns:evil": {"command": "x"}}})
+    assert call(env, "ns-evil-run") == 2 and call(env, "evil-run") == 2
+
+
+def test_a_stray_file_among_the_profiles_is_no_error(env):
+    write(env[0] / ".config/Code/User/profiles/.DS_Store", "x")
+    assert cli(env, "init", "--no-sign").exit_code == 0 and call(env, "user-query") == 0
+
+
+def test_the_hook_command_denies_with_exit_code_2(env):
+    payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "user-query", "cwd": str(env[1])})
+    r = CliRunner().invoke(app, ["hook", "copilot"], input=payload, env={"HOME": str(env[0])})
+    assert r.exit_code == 2 and "denied" in r.stderr
+
+
+def test_hook_files_linked_out_of_the_project_are_not_read(env, tmp_path):
+    write(tmp_path / "far/x.json", {"hooks": {}})
+    (env[1] / ".github/hooks").symlink_to(tmp_path / "far")
+    assert [i.details.get("outside_project") for i in vscode.collect(*env) if i.name == "hooks"] == [True]

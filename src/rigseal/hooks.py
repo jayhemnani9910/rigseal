@@ -240,8 +240,8 @@ def copilot(payload: dict, found: list[Change], note: str | None, broken: str | 
 
 def _copilot_server(name: str, tool: str) -> bool:
     """Whether a Copilot tool name can belong to this server. `a-b` with `c` and `a` with `b-c` look the same: both count."""
-    for n in {name, re.sub(r"#\d+$", "", name)}:
-        n = n.split(":", 1)[-1]  # a plugin's server is `<plugin>:<server>` here
+    names = {name, re.sub(r"#\d+$", "", name)}
+    for n in names | {n.split(":", 1)[-1] for n in names}:  # a plugin's server is `<plugin>:<server>` here
         if not n.isascii() and "xn--" in tool:
             return True
         if re.sub(r"[^a-z0-9_-]", "-", tool.lower()).startswith(re.sub(r"[^a-z0-9_-]", "-", n.lower()) + "-"):

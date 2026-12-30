@@ -143,13 +143,14 @@ def drift(ctx: Ctx) -> tuple[list[lk.Change], str | None]:
     return found, "; ".join(problems) or None
 
 
-def distrust(ctx: Ctx, allowed: Path | None = None) -> list[str]:
+def distrust(ctx: Ctx, allowed: Path | None = None, require: bool = False) -> list[str]:
     """A lock that fails its signature approves nothing: empty it here, so everything it listed shows as a change.
+    With `require`, so does one signed by somebody no outside list knows; one nobody signed is only reported as unsigned.
     Returns what was wrong. The emptied lock still says it was signed, so approving can't quietly drop signing."""
     problems = []
     for name in ("repo", "machine"):
         lock = getattr(ctx, name)
-        if lock and (bad := lock_problems(ctx, lock, False, allowed)):
+        if lock and (bad := lock_problems(ctx, lock, require and bool(lock.signed_by), allowed)):
             problems += bad
             setattr(ctx, name, lk.Lock(lock.path, signed_by=lock.signed_by))
     return problems

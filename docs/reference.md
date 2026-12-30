@@ -88,7 +88,7 @@ Copilot CLI and VS Code agent mode, in a file of their own, `~/.copilot/hooks/ri
   "version": 1,
   "hooks": {
     "SessionStart": [{ "type": "command", "command": "rigseal hook copilot", "timeoutSec": 30 }],
-    "PreToolUse": [{ "type": "command", "command": "rigseal hook copilot", "timeoutSec": 30, "matcher": ".*[-/].*" }]
+    "PreToolUse": [{ "type": "command", "command": "rigseal hook copilot", "timeoutSec": 30, "matcher": ".*[-/].*|mcp_.*" }]
   }
 }
 ```

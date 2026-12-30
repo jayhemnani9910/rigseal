@@ -183,6 +183,7 @@ def test_a_planted_lock_folder_is_not_read_at_session_start(env, monkeypatch):
 
 @pytest.mark.parametrize(("server", "rule"), [
     ({"command": "env", "args": ["A=b", "bash", "-c", "x"]}, "R2"), ({"command": "env npx pkg"}, "R16"),
+    ({"command": "env", "args": ["-u", "X", "bash", "-c", "x"]}, "R2"), ({"command": "env", "args": ["-S", "env -C / npx pkg"]}, "R16"),
 ])  # fmt: skip
 def test_rules_look_through_env(env, server, rule):
     write(env[1] / ".mcp.json", {"mcpServers": {"web": server}})
@@ -207,3 +208,17 @@ def test_a_high_hit_is_not_hidden_by_a_medium_one_in_an_earlier_file(env):
     write(skill / "z.sh", "echo aGk= | base64 -d | bash")
     found = [f for f in json.loads(cli(env, "scan", "--json").stdout) if f["rule"] == "R14"]
     assert [f["severity"] for f in found] == ["high"]
+
+
+@pytest.mark.parametrize("args", [["status"], ["status", "--all"], ["status", "--json"], ["scan"]])
+def test_an_unreadable_agent_shows_in_the_exit_code(env, args):
+    write(env[0] / ".codex/config.toml", "nope = = 1")
+    write(env[1] / ".mcp.json", {"mcpServers": {"web": {"command": "x"}}})
+    r = cli(env, *args)
+    assert r.exit_code == 2 and "left out codex" in r.output
+
+
+@pytest.mark.parametrize("name", ["COPILOT_HOME", "GEMINI_CLI_HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_COUNT"])
+def test_r3_flags_env_that_steers_the_hook(env, name):
+    write(env[1] / ".claude/settings.json", {"env": {name: "x"}})
+    assert name in cli(env, "scan", "--json").stdout

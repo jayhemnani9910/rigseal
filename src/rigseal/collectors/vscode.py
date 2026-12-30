@@ -36,7 +36,7 @@ def collect(home: Path, project: Path | None) -> list[Item]:
     user = vscode_user_dir(home)
     items += _mcp(VSCODE, user / "mcp.json", "servers", "user")
     profiles = user / "profiles"
-    for profile in common.children(profiles) if profiles.is_dir() else []:
+    for profile in (d for d in common.children(profiles) if d.is_dir()) if profiles.is_dir() else []:
         items += _mcp(VSCODE, profile / "mcp.json", "servers", "user")
     items += common.files_matching(VSCODE, user / "prompts", ".md", "prompt", "user")
 

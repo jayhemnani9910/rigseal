@@ -152,7 +152,7 @@ def read_lock(path: Path, repo: bool = False) -> Lock | None:
         if repo and path.stat().st_size > MAX_REPO_LOCK_BYTES:
             raise CollectError(f"{path} is over {MAX_REPO_LOCK_BYTES // 2**20} MB; not reading it")
         text = path.read_text()
-        if "\n<<<<<<< " in text:
+        if "\n<<<<<<< " in "\n" + text:
             raise CollectError(
                 f"{path} has merge conflicts. Merge the config files first, then take either side "
                 f"(`git checkout --ours {path.name}`, and its .sig if there is one) and run `rigseal approve`"

@@ -309,7 +309,7 @@ def check(
     if ctx.unreadable:  # nobody can say nothing changed
         raise typer.Exit(2)
     problems = signature_problems(ctx, repo_only, require_signature, allowed_signers)
-    distrust(ctx, allowed_signers)  # so the report shows everything the bad lock would have approved
+    distrust(ctx, allowed_signers, require_signature)  # so the report shows everything the bad lock would have approved
     found = changes(ctx, repo_only)
     findings = change_findings(ctx, found)
     if as_sarif:
