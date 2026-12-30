@@ -159,7 +159,7 @@ def print_changes(found: list[lk.Change], findings: dict[str, list[Finding]], al
         for f in findings.get(c.key, []):
             out.print(f"    {finding_line(f)}")
         kind = c.key.split("/", 3)[2]
-        if (c.status in ("added", "unaccepted") or c.lock_unaccepted) and (notes := _notes(kind, c.after)):
+        if (c.status in ("added", "unaccepted") or (c.lock_unaccepted and c.status == "changed")) and (notes := _notes(kind, c.after)):
             out.print(f"    {safe(notes)}")
         if c.status == "outdated":
             out.print("    The files are as approved, but what the lock says about them is not what rigseal reads now.")
@@ -408,9 +408,9 @@ def _approved(ctx: Ctx, keys: set[str] | None, who: str, keep: Set[str] = frozen
     return out
 
 
-def _full_key(given: str, pending: list[lk.Change]) -> str:
+def _full_key(given: str, pending: list[lk.Change], items: list[Item]) -> str:
     """A pending change can be named by its last part (`db`) when only one has it."""
-    if any(c.key == given for c in pending):
+    if given in {c.key for c in pending} | {lk.item_key(i) for i in items}:
         return given
     hits = [c.key for c in pending if c.key.split("/", 3)[3] == given]
     if len(hits) > 1:
@@ -777,7 +777,7 @@ def approve(
     ctx = _load_to_write(home, project)
     problems = distrust(ctx)
     pending = changes(ctx, repo_only=False)
-    wanted = {_full_key(k, pending) for k in keys} if keys else None
+    wanted = {_full_key(k, pending, ctx.items) for k in keys} if keys else None
     if wanted and (unknown := wanted - {c.key for c in pending}):
         raise _fail(f"not a pending change: {', '.join(sorted(unknown))}. See `rigseal diff`.")
     if not pending and not (key and not no_sign and _to_sign(ctx, everything=wanted is None)):

@@ -996,3 +996,5 @@ def test_a_full_key_means_that_item_even_if_another_is_named_like_it(env):
     servers(project, db="mine", **{DB: "evil"})
     assert cli(home, project, "approve", DB, "--no-sign", "-y").exit_code == 0
     assert not denied(home, project) and list(pending(home, project)) == [f"claude-code/project/mcp/{DB}"]
+    cli(home, project, "approve", DB, "--no-sign", "-y")  # approved already: still not the other one
+    assert list(pending(home, project)) == [f"claude-code/project/mcp/{DB}"]
