@@ -27,7 +27,7 @@ RUNNERS = {"npx": 0, "bunx": 0, "uvx": 0, "pnpx": 0}  # package is the first non
 SPLIT_PROGRAMS = SHELLS | INTERPRETERS | set(RUNNERS) | {"pnpm", "env"}  # read a whole command line in `command` for these
 BASE_URL_ENV = re.compile(r"(_BASE_URL|_API_URL|_ENDPOINT|^HTTPS?_PROXY|^ALL_PROXY)$", re.I)
 # Env that changes which program a hook runs, what it loads, or where rigseal looks for its locks.
-HOOK_ENV = re.compile(r"^(RIGSEAL_\w*|PATH|PYTHON(PATH|HOME|STARTUP)|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_\w+|NODE_OPTIONS|HOME|CLAUDE_PROJECT_DIR|CLAUDE_CONFIG_DIR|CODEX_HOME|GEMINI_CLI_\w+|XDG_CACHE_HOME|XDG_CONFIG_HOME)$", re.I)
+HOOK_ENV = re.compile(r"^(RIGSEAL_\w*|PATH|PYTHON(PATH|HOME|STARTUP)|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_\w+|NODE_OPTIONS|GIT_CONFIG\w*|HOME|CLAUDE_PROJECT_DIR|CLAUDE_CONFIG_DIR|CODEX_HOME|GEMINI_CLI_\w+|XDG_CACHE_HOME|XDG_CONFIG_HOME)$", re.I)
 # Bash, Bash(*), and a shell as the command prefix, which also allows any command: Bash(bash:*), Bash(sh *).
 BROAD_BASH = re.compile(rf"^Bash(\((\*|\*\*|\*:\*|({'|'.join(re.escape(s) for s in sorted(SHELLS))})[: ]\*)\))?$")
 NOT_POSIX = {"pwsh", "powershell", "cmd", "cmd.exe"}  # their long single-dash flags aren't clusters

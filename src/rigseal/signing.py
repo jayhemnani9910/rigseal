@@ -28,6 +28,9 @@ def identity(cwd: Path | None = None) -> str:
     return _git_config("user.email", cwd) or os.environ.get("USER") or "unknown"
 
 
+INLINE = ("key::", "ssh-", "ecdsa-", "sk-")
+
+
 def signing_key(explicit: Path | None, cwd: Path | None = None) -> Path | None:
     """--key, then $RIGSEAL_SIGNING_KEY, then git's SSH user.signingkey. None means sign nothing."""
     if explicit:
@@ -35,10 +38,13 @@ def signing_key(explicit: Path | None, cwd: Path | None = None) -> Path | None:
     if os.environ.get("RIGSEAL_SIGNING_KEY"):
         return Path(os.environ["RIGSEAL_SIGNING_KEY"]).expanduser()
     if _git_config("gpg.format", cwd) == "ssh" and (key := _git_config("user.signingkey", cwd)):
-        if key.startswith(("key::", "ssh-", "ecdsa-", "sk-")):
-            return None  # the key itself, not a file (1Password writes it this way); ssh-agent signing is not supported yet
-        return Path(key).expanduser()
+        return None if key.startswith(INLINE) else Path(key).expanduser()
     return None
+
+
+def inline_key(cwd: Path | None = None) -> bool:
+    """Git is set to sign with a key written into its config, not a file. 1Password sets it up this way."""
+    return _git_config("gpg.format", cwd) == "ssh" and (_git_config("user.signingkey", cwd) or "").startswith(INLINE)
 
 
 def _ssh_keygen(args: list[str], **kwargs) -> subprocess.CompletedProcess:
@@ -87,15 +93,6 @@ def intact(path: Path) -> None:
         out = _ssh_keygen(["-Y", "check-novalidate", "-n", NAMESPACE, "-s", str(path.with_name(path.name + ".sig"))], stdin=data)
     if out.returncode != 0:
         raise SignError(f"bad signature on {path}: {' '.join((out.stderr.strip() or out.stdout).split())}")
-
-
-def lists_me(signers: Path, *folders: Path | None) -> bool:
-    """Whether a signer list names you. One that names only teammates says whose repo locks you trust, not that you sign."""
-    if not signers.is_file():
-        return False
-    lines = [line.split() for line in signers.read_text(errors="replace").splitlines()]
-    names = {n.strip('"') for words in lines if words and not words[0].startswith("#") for n in words[0].split(",")}
-    return any(identity(f) in names for f in folders) or any("*" in n or "?" in n for n in names)
 
 
 def allowed_signers_for(default: Path, cwd: Path | None = None) -> Path:

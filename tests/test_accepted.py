@@ -152,28 +152,33 @@ def sign_as_author(tmp_path, key):
     author(tmp_path, "init", "--force", "--key", str(key))
 
 
-def test_changes_signed_by_someone_i_trust_need_no_second_approval(env, tmp_path, key):
+def test_a_signature_does_not_replace_my_own_approve(env, tmp_path, key):
     home, project = env
     sign_as_author(tmp_path, key)
+    signers(project / ".rigseal/allowed_signers", key)
     cli(home, project, "approve", "--no-sign", "-y")
     servers(project, db="db-mcp", new="new-mcp")
     author(tmp_path, "approve", "-y", "--key", str(key))
-    assert denied(home, project, "new")
-    write(home / ".rigseal/allowed_signers", f"me@example.com {key.with_name(key.name + '.pub').read_text()}")
-    write(tmp_path / "gitconfig", "[user]\n\temail = bob@example.com\n")  # I am someone else, and don't sign
+    before = [(project / f"rigseal.lock{end}").read_bytes() for end in ("", ".sig")]
+    assert denied(home, project, "new") and not denied(home, project)
+    assert cli(home, project, "approve", "--no-sign", "-y").exit_code == 0
     assert not denied(home, project, "new")
+    assert [(project / f"rigseal.lock{end}").read_bytes() for end in ("", ".sig")] == before
 
 
 def test_a_signed_lock_copied_into_another_repo_does_not_open_the_gate(env, tmp_path, key):
     """A signature doesn't say which repo it was made for. `node ./server.js` can be other code there."""
     home, project = env
-    sign_as_author(tmp_path, key)
-    write(home / ".rigseal/allowed_signers", f"me@example.com {key.with_name(key.name + '.pub').read_text()}")
-    write(tmp_path / "gitconfig", "[user]\n\temail = bob@example.com\n")
-    cli(home, project, "approve", "--no-sign", "-y")
     hostile = tmp_path / "hostile"
     shutil.copytree(project, hostile)
-    assert not denied(home, project) and denied(home, hostile)
+    signers(home / ".rigseal/allowed_signers", key)
+    r = cli(home, hostile, "approve", "--key", str(key), "-y")  # a repo I use, before it copied the lock
+    assert r.exit_code == 0 and not denied(home, hostile), r.output
+    servers(project, db="db-mcp", tool="node")
+    sign_as_author(tmp_path, key)
+    for name in (".mcp.json", "rigseal.lock", "rigseal.lock.sig"):
+        shutil.copy(project / name, hostile / name)
+    assert denied(home, hostile, "tool")
 
 
 def test_a_signer_list_the_repo_can_choose_does_not_count(env, tmp_path, key, monkeypatch):
@@ -261,15 +266,15 @@ def test_a_signed_lock_edited_afterwards_is_refused_without_any_signer_list(env,
     assert r.exit_code == 1 and "bad signature" in r.output and denied(home, project)
 
 
-def test_listing_a_teammate_does_not_require_me_to_sign(env, key):
-    """~/.rigseal/allowed_signers with only a teammate in it says whose repo locks I trust."""
+def test_a_signer_list_keeps_the_machine_lock_signed(env, tmp_path, key):
+    """Another git email, which an agent can set, must not make an unsigned machine lock count."""
     home, project = env
     cli(home, project, "approve", "--no-sign", "-y")
-    write(home / ".rigseal/allowed_signers", f"alice@example.com {key.with_name(key.name + '.pub').read_text()}")
-    assert cli(home, project, "check").exit_code == 0
-    signers(home / ".rigseal/allowed_signers", key)  # now it names me: my locks have to be signed
+    signers(home / ".rigseal/allowed_signers", key)
+    write(tmp_path / "gitconfig", "[user]\n\temail = other@example.com\n")
     r = cli(home, project, "check")
-    assert r.exit_code == 1 and "is not signed" in r.output
+    assert r.exit_code == 1 and "is not signed" in r.output and denied(home, project)
+    assert "rigseal approve" in r.output
 
 
 def test_outdated_notes_in_a_teammates_signed_lock_do_not_stop_me(env, tmp_path, key):
@@ -314,3 +319,11 @@ def test_check_reports_what_a_badly_signed_lock_would_have_approved(env, tmp_pat
     r = cli(tmp_path / "ci", project, "check", "--repo", "--sarif")
     rules = {x["ruleId"] for x in json.loads(r.stdout)["runs"][0]["results"]}
     assert r.exit_code == 1 and {"SIGNATURE", "DRIFT", "R1"} <= rules
+
+
+def test_a_key_kept_in_git_config_gets_a_hint(env, tmp_path):
+    home, project = env
+    write(tmp_path / "gitconfig", "[user]\n\temail = me@example.com\n\tsigningkey = ssh-ed25519 AAAA\n[gpg]\n\tformat = ssh\n")
+    r = cli(home, project, "approve", "-y")
+    assert r.exit_code == 0 and "--key <file>.pub" in r.output
+    assert not (home / ".rigseal/machine.lock.sig").exists()

@@ -429,6 +429,8 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
             out.print(_save(lock, sign_key, who))
     except (SignError, CollectError) as e:
         raise _fail(str(e)) from e
+    if todo and sign_key is None and not no_sign and signing.inline_key(ctx.project):
+        out.print("Git signs with a key kept in its config, not a file. To sign with it, save the public key to a file and pass `--key <file>.pub`: ssh-agent does the rest.")
     if signer:  # only once the signing worked: a list with no signed lock behind it would fail every later check
         signers = lk.rigseal_dir(ctx.home) / "allowed_signers"
         signers.parent.mkdir(parents=True, exist_ok=True)

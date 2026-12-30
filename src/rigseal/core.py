@@ -123,28 +123,12 @@ def changes(ctx: Ctx, repo_only: bool) -> list[lk.Change]:
 
 def _with_unaccepted(ctx: Ctx, found: list[lk.Change]) -> list[lk.Change]:
     """A repo lock arrives with a clone or a pull, so what it approves counts here only once a person accepted it on
-    this machine. Later changes also count when someone in the machine's own signer list signed them. The first time in
-    a repo always asks: a signature doesn't say which repo it was made for, so a signed lock can be copied into another."""
+    this machine. A signature doesn't replace that: it says who signed, not for which repo or when."""
     changed = {c.key for c in found if c.status != "outdated"}
     in_lock = {k: e for k, e in ctx.current.repo.items() if k not in changed}
-    accepted = ctx.machine.accepted.get(ctx.repo_key, {}) if ctx.machine else {}
-    new = lk.unaccepted(accepted, in_lock) if ctx.machine else []
-    if not new or (accepted and _signed_by_trusted(ctx)):
-        return found
+    new = lk.unaccepted(ctx.machine.accepted.get(ctx.repo_key, {}), in_lock) if ctx.machine else []
     keys = {c.key for c in new}
     return [c for c in found if c.key not in keys] + new
-
-
-def _signed_by_trusted(ctx: Ctx) -> bool:
-    """Only ~/.rigseal/allowed_signers counts: a repo can set env for hooks, $RIGSEAL_ALLOWED_SIGNERS included."""
-    signers = lk.rigseal_dir(ctx.home) / "allowed_signers"
-    if ctx.repo is None or not ctx.repo.signed_by or not signers.is_file() or lock_problems(ctx, ctx.repo, False):
-        return False
-    try:
-        signing.verify(ctx.repo.path, ctx.repo.signed_by, signers)
-    except SignError:
-        return False
-    return True
 
 
 def drift(ctx: Ctx) -> tuple[list[lk.Change], str | None]:
@@ -201,9 +185,10 @@ def lock_problems(ctx: Ctx, lock: lk.Lock, require: bool, allowed: Path | None =
     if not sig.exists():
         if lock.signed_by:
             return [f"{lock.path} says it is signed by {lock.signed_by} but {lock.sig_path.name} is missing"]
-        needed = signers.is_file() or named if project else signing.lists_me(signers, ctx.home, ctx.project)
+        needed = signers.is_file() or named if project else signers.is_file()
         if require or needed:  # once signers are set up, unsigned is not ok
-            return [f"{lock.path} is not signed"]
+            fix = "" if project else f". {machine_list} exists, so it has to be: run `rigseal approve --key <your SSH key>`"
+            return [f"{lock.path} is not signed{fix}"]
         return []
     if not lock.signed_by:
         return [f"{lock.path} has a signature but no signedBy"]

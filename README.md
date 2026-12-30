@@ -80,7 +80,7 @@ uv tool uninstall rigseal
 
 ## On a team
 
-Commit `rigseal.lock`. If rigseal signs it for you, also commit `rigseal.lock.sig` and a `.rigseal/allowed_signers` file that lists the team's keys ([format](docs/reference.md#signing)). When a pull brings in items a teammate approved, rigseal asks you to approve them once too. After the first time in a repo, it doesn't ask for locks signed by a key in your own `~/.rigseal/allowed_signers`.
+Commit `rigseal.lock`. If rigseal signs it for you, also commit `rigseal.lock.sig` and a `.rigseal/allowed_signers` file that lists the team's keys ([format](docs/reference.md#signing)). When a pull brings in items a teammate approved, rigseal asks you to approve them once too.
 
 Merge conflict in `rigseal.lock`? Merge the config files, take either side of the lock (`git checkout --ours rigseal.lock`), and run `rigseal approve`.
 
