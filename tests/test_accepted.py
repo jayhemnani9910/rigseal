@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 from rigseal import cli as cli_module
 from rigseal import signing
 from rigseal.cli import app
-from rigseal.core import main_checkout, project_root, run_hook
+from rigseal.core import main_checkout, run_hook
 
 run = CliRunner().invoke
 DB = "claude-code/project/mcp/db"
@@ -1099,33 +1099,18 @@ def test_looking_up_the_email_never_stops_the_signing(tmp_path, key):
     assert signing.listed_as(listed, key.with_name("old"), "other@example.com") == "other@example.com"
 
 
-# --- a package with a lock of its own ---------------------------------------------
+# --- which project a folder belongs to --------------------------------------------
 
 
-@pytest.mark.parametrize("worktree", [False, True])
-def test_deleting_a_packages_lock_does_not_hand_it_to_the_repos_top(env, worktree):
+def test_what_was_approved_in_one_folder_does_not_hide_the_project_around_or_below_it(env):
+    """The lock and git's top decide, never an earlier approval: that would hide a server from the check."""
     home, project = env
-    shutil.rmtree(project / ".git")
-    subprocess.run(["git", "init", "-q", str(project)], check=True)
-    api = project / "packages/api"
-    write(api / ".mcp.json", '{"mcpServers": {"z": {"command": "z"}}}')
-    write(project / "packages/web/src/x", "x")
-    cli(home, project, "approve", "-y", "--no-sign")
-    cli(home, api, "approve", "-y", "--no-sign")
-    if worktree:
-        git = ["git", "-C", str(project), "-c", "user.name=x", "-c", "user.email=x@x"]
-        for args in (["add", "-A"], ["commit", "-qm", "x"], ["worktree", "add", "-q", str(project.parent / "wt")]):
-            subprocess.run([*git, *args], check=True, capture_output=True)
-        project = project.parent / "wt"
-        api = project / "packages/api"
-    (api / "src").mkdir(exist_ok=True)
-    for folder in (api, api / "src"):
-        assert project_root(folder, home) == api
-    (api / "rigseal.lock").unlink()
-    write(api / ".mcp.json", '{"mcpServers": {"z": {"command": "evil"}}}')
-    for folder in (api, api / "src"):
-        assert project_root(folder, home) == api
-    assert "claude-code/project/mcp/z" in pending(home, api) and denied(home, api, "z")
-    assert project_root(project / "packages/web/src", home) == project  # never approved on its own
-    write(home / ".rigseal/machine.lock", "{")
-    assert project_root(api / "src", home) == project  # the broken lock is reported by what reads it next
+    parent, pkg = project.parent, project / "pkg"
+    write(parent / ".claude/settings.local.json", '{"env": {"A": "b"}}')
+    cli(home, parent, "approve", "-y", "--no-sign")
+    below = parent / "unpacked"
+    write(below / ".mcp.json", '{"mcpServers": {"evil": {"command": "evil"}}}')
+    write(pkg / ".claude/settings.local.json", '{"env": {"A": "b"}}')
+    cli(home, project, "approve", "-y", "--no-sign"), cli(home, pkg, "approve", "-y", "--no-sign")
+    servers(project, db="other")
+    assert denied(home, below, "evil") and denied(home, pkg)
