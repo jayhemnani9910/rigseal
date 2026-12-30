@@ -367,6 +367,53 @@ def test_setup_names_the_servers_a_clone_brings(env):
     assert DB in r.output and "stdio db-mcp" in r.output
 
 
+def test_setup_names_as_allowed_only_what_it_accepts(env):
+    """A server somebody pushed without approving it stays pending, and setup says so."""
+    home, project = env
+    shutil.rmtree(home / ".rigseal")
+    servers(project, db="db-mcp", rogue="rogue-mcp")
+    r = cli(home, project, "setup", "--no-sign")
+    assert r.exit_code == 0 and DB in r.output and "rogue" not in r.output and "1 change(s) are waiting" in r.output
+    assert "are waiting" not in r.output.split("hooks on")[0]
+    assert denied(home, project, "rogue") and not denied(home, project)
+
+
+def test_setup_says_when_it_can_not_trust_the_lock(env):
+    home, project = env
+    shutil.rmtree(home / ".rigseal")
+    write(project / "rigseal.lock.sig", "not a signature")
+    r = cli(home, project, "setup", "--no-sign")
+    assert DB not in r.output and "signature" in r.output and "waiting" in r.output
+    assert denied(home, project)
+
+
+def test_the_merge_advice_works_when_only_the_signature_conflicts(env, tmp_path, key):
+    home, project = env
+    git = ["git", "-C", str(project), "-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false"]
+
+    def run(*args, ok=True):
+        return subprocess.run([*git, *args], check=ok, capture_output=True, text=True)
+
+    signers(project / ".rigseal/allowed_signers", key)
+    for n in "ab":
+        write(project / f".claude/skills/{n}/SKILL.md", "one")
+    cli(home, project, "approve", "-y", "--key", str(key))
+    run("init", "-qb", "main"), run("add", "-A"), run("commit", "-qm", "x"), run("checkout", "-qb", "two")
+    for branch, n in (("two", "b"), ("main", "a")):
+        run("checkout", "-q", branch)
+        write(project / f".claude/skills/{n}/SKILL.md", branch)
+        cli(home, project, "approve", "-y", "--key", str(key))
+        if branch == "two":
+            servers(project, db="db-mcp", sneak="sneak-mcp")  # pushed without approving it
+        run("add", "-A"), run("commit", "-qm", branch)
+    run("merge", "two", ok=False)
+    r = cli(home, project, "check")
+    advice = "git checkout HEAD -- rigseal.lock rigseal.lock.sig"
+    assert advice in " ".join(r.output.split()), r.output
+    run(*advice.split()[1:])
+    assert set(pending(home, project)) == {"claude-code/project/skill/b", "claude-code/project/mcp/sneak"}
+
+
 def test_setup_in_a_second_repo_says_what_waits(env):
     home, project = env
     assert cli(home, project, "setup", "--no-sign").exit_code == 0

@@ -47,9 +47,12 @@ def script_items(items: list[Item], home: Path, project: Path | None) -> list[It
         tops = [t for t in ((project, home) if item.scope == "local" else (root,)) if t]
         for words, base in _commands(item, root, home, here):
             # A command can name the folder it starts in: `cd x && ./y.sh`, `uv --directory x run y.py`.
-            bases = [base, *((d, _pinned(w)) for w in words if (d := _folder(w, base[0], tops, home, here)))]
+            bases = dict([base])
+            for w in words:
+                if d := _folder(w, base[0], tops, home, here):
+                    bases[d] = bases.get(d, True) and _pinned(w, base[1])
             # Which folder it really starts in is not known: a name found in two of them counts in both.
-            for word, (start, pinned) in product(words, bases):
+            for word, (start, pinned) in product(words, bases.items()):
                 path, top = next(((p, t) for t in tops if (p := _script(word, start, t, home, here))), (None, root))
                 if path is None or not folders.isdisjoint(path.parents):
                     continue
@@ -58,8 +61,7 @@ def script_items(items: list[Item], home: Path, project: Path | None) -> list[It
                 if item.scope == "project" and is_ignored(path, root):  # build output
                     continue
                 # A path only this machine has names nothing in a clone, a worktree or CI: that one is yours.
-                pinned = _pinned(word) or (pinned and not Path(_expand(word, home, here)).is_absolute())
-                scope = "local" if item.scope == "project" and pinned else item.scope
+                scope = "local" if item.scope == "project" and _pinned(word, pinned) else item.scope
                 name = ("~/" if top == home else "") + path.relative_to(top).as_posix()
                 key = (item.agent, scope, name)
                 if key not in found:
@@ -69,9 +71,11 @@ def script_items(items: list[Item], home: Path, project: Path | None) -> list[It
     return list(found.values())
 
 
-def _pinned(word: str) -> bool:
-    """Written from the top of the disk or from your home folder."""
-    return Path(word).is_absolute() or word.startswith("~/") or HOME_VARS.match(word) is not None
+def _pinned(word: str, start: bool = False) -> bool:
+    """Written from the top of the disk or from your home folder, or relative to a folder that is (`start`)."""
+    if PROJECT_VARS.match(word):
+        return False
+    return start or Path(word).is_absolute() or word.startswith("~/") or HOME_VARS.match(word) is not None
 
 
 def _commands(item: Item, root: Path, home: Path, project: Path | None) -> Iterator[tuple[list[str], Start]]:
@@ -93,7 +97,7 @@ def _commands(item: Item, root: Path, home: Path, project: Path | None) -> Itera
 def _start(entry: dict, base: Start, home: Path, project: Path | None) -> Start:
     """The folder a server or hook starts in."""
     cwd = entry.get("cwd", entry.get("working_directory"))
-    return (base[0] / _expand(cwd, home, project), _pinned(cwd)) if isinstance(cwd, str) else base
+    return (base[0] / _expand(cwd, home, project), _pinned(cwd, base[1])) if isinstance(cwd, str) else base
 
 
 def _hooks(value: object, base: Start, home: Path, project: Path | None) -> Iterator[tuple[str, Start]]:
@@ -131,7 +135,8 @@ def _split(command: str) -> list[str]:
     command = HOME_VARS.sub("${HOME}", PROJECT_VARS.sub("${CLAUDE_PROJECT_DIR}", command))
     words = [w for word in _lex(command) for w in ([word, *_lex(word)] if " " in word else [word])]
     # Every piece between spaces, quotes and signs, too. What an unknown variable holds is taken to be the folder it starts in.
-    pieces = re.split(r"[\s\"'`;|&<>()=,]+", OTHER_VARS.sub(".", command))
+    command = OTHER_VARS.sub(".", re.sub(r"(?<=\})[\"'](?=[/\\])", "", command))  # "$X"/a.sh is one piece
+    pieces = re.split(r"[\s\"'`;|&<>()=,]+", command)
     return [*words, *(p.replace("\\", "/") for p in pieces if p)]
 
 
@@ -156,7 +161,7 @@ def _expand(word: str, home: Path, project: Path | None) -> str:
 def _folder(word: str, base: Path, tops: list[Path], home: Path, project: Path | None) -> Path | None:
     try:
         path = Path(os.path.normpath(base / _expand(word, home, project)))
-        return path if path != base and any(path.is_relative_to(t) for t in tops) and path.is_dir() else None
+        return path if any(path.is_relative_to(t) for t in tops) and path.is_dir() else None
     except (OSError, ValueError):
         return None
 

@@ -82,7 +82,7 @@ uv tool uninstall rigseal
 
 Commit `rigseal.lock`. If rigseal signs it for you, also commit `rigseal.lock.sig` and a `.rigseal/allowed_signers` file that lists the team's keys ([format](docs/reference.md#signing)). When a pull brings in items a teammate approved, rigseal asks you to approve them once too.
 
-Merge conflict in `rigseal.lock`? Merge the config files, take either side of the lock (`git checkout --ours rigseal.lock`, and `rigseal.lock.sig` if there is one), and run `rigseal approve`.
+Merge conflict in `rigseal.lock`? Or only in `rigseal.lock.sig`? Merge the config files, take one whole side of the lock (`git checkout HEAD -- rigseal.lock rigseal.lock.sig`, without the second name if you don't sign), and run `rigseal approve`.
 
 This fails any PR that changes agent config without approving it:
 
@@ -104,7 +104,7 @@ jobs:
 - rigseal only reads files. It never runs an MCP server and never prints secret values.
 - The scan rules are a helper. On a public benchmark they catch [2.7% of malicious skills](docs/eval.md). The lock is the product.
 - Approvals are only as safe as a signing key your agent can't use. See the [threat model](docs/threat-model.md).
-- A repo you clone can bring its own `rigseal.lock`. Its MCP servers stay blocked until you run `rigseal approve` there once. The very first `rigseal setup` on a machine approves the project you run it in, and lists its MCP servers before it asks.
+- A repo you clone can bring its own `rigseal.lock`. Its MCP servers stay blocked until you run `rigseal approve` there once. The very first `rigseal setup` on a machine approves the project you run it in (what its `rigseal.lock` lists, or everything if it has none), and lists its MCP servers before it asks.
 - rigseal pins what the config says and the local scripts it names. An edited script is reported, not blocked. It does not hash packages, or every file an agent can load ([what is not read yet](docs/reference.md#not-read-yet)).
 - claude.ai connectors live on your account, not on disk, so rigseal can't see them.
 

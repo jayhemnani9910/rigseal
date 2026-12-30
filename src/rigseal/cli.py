@@ -583,13 +583,19 @@ def setup(
     for target, events in todo:
         verb = "update" if hook_config.installed(target) else "add"
         out.print(f"{verb} {target.agent} hooks in {safe(target.path)}: {', '.join(events)}")
+    left: set[str] = set()
     if fresh:
-        out.print(f"lock the {len(ctx.items)} items your agents load today")
-        if brought := [i for i in ctx.items if i.kind == "mcp" and i.scope == "project"]:
+        for problem in distrust(ctx):
+            err.print(f"[yellow]signature:[/yellow] {safe(problem)}")
+        if ctx.repo:  # it belongs to the repo's reviewers, so it stays as it is: accept what it lists, leave the rest pending
+            left = {c.key for c in changes(ctx, repo_only=True)}
+        accepted = [i for i in ctx.items if lk.item_key(i) not in left]
+        out.print(f"lock {len(accepted)} of the {len(ctx.items)} items your agents load today" if left else f"lock the {len(accepted)} items your agents load today")
+        if brought := [i for i in accepted if i.kind == "mcp" and i.scope == "project"]:
             out.print("which allows this project's MCP servers:")
             for i in brought:
                 out.print(f"    {safe(lk.item_key(i))}  {safe(_notes(i.kind, i.details))}")
-        high = [f for f in rules.scan(ctx.items) if f.severity == "high"]
+        high = [f for f in rules.scan(accepted) if f.severity == "high"]
         if high:  # locking approves them, so show them before asking
             out.print(f"[yellow]{len(high)} high finding(s) in what would be locked:[/yellow]")
             for f in high:
@@ -619,11 +625,13 @@ def setup(
 
     ctx = load(home, project)  # the settings just changed, and the lock must include the new hooks
     keys = None
-    if ctx.repo:  # it belongs to the repo's reviewers, so it stays as it is: accept what it lists, leave the rest pending
+    if ctx.repo:
         distrust(ctx)
         keys = set(ctx.current.machine) | set(ctx.current.local)
-        keys |= set(ctx.current.repo) - {c.key for c in changes(ctx, repo_only=True)}
+        keys |= set(ctx.current.repo) - left - {c.key for c in changes(ctx, repo_only=True)}
     _run_approve(ctx, keys, key, no_sign, allow_unsigned=True)
+    if left:
+        out.print(f"{len(left)} change(s) are waiting: look with `rigseal diff`, accept with `rigseal approve`.")
     if failed:
         raise typer.Exit(2)
 
