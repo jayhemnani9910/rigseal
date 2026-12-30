@@ -96,10 +96,20 @@ def changes(ctx: Ctx, repo_only: bool) -> list[lk.Change]:
 
 
 def load(home: Path, project: Path | None) -> Ctx:
+    """An agent whose config can't be read is named and left out: it must not keep you from the others."""
+    errors: dict[str, str] = {}
     try:
-        return load_ctx(home, project)
+        ctx = load_ctx(home, project, errors)
     except CollectError as e:
         raise _fail(str(e)) from e
+    _say_unreadable(errors)
+    return ctx
+
+
+def _say_unreadable(errors: dict[str, str]) -> None:
+    for why in dict.fromkeys(errors.values()):
+        agents = ", ".join(a for a, w in errors.items() if w == why)
+        err.print(f"[yellow]left out {agents}:[/yellow] {safe(why)}")
 
 
 def change_findings(ctx: Ctx, found: list[lk.Change]) -> dict[str, list[Finding]]:
@@ -233,17 +243,17 @@ def status(
 ) -> None:
     """Sum up what your agents load and whether it changed. --all lists every skill, plugin, hook and MCP server."""
     if not show_all and not as_json:
-        _print_summary(load(home, project))
-        return
+        ctx = load(home, project)
+        _print_summary(ctx)
+        raise typer.Exit(2 if ctx.unreadable else 0)
     home, proj = resolve_paths(home, project)
-    try:
-        items = inventory(home, proj)
-    except CollectError as e:
-        raise _fail(str(e)) from e
+    errors: dict[str, str] = {}
+    items = inventory(home, proj, errors)
+    _say_unreadable(errors)
 
     if as_json:
         typer.echo(json.dumps([i.to_dict() for i in items], indent=2))
-        return
+        raise typer.Exit(2 if errors else 0)
 
     table = Table(show_lines=False)
     for col in ("agent", "scope", "kind", "name", "files", "hash", "notes"):
@@ -252,6 +262,7 @@ def status(
         table.add_row(i.agent, i.scope, i.kind, safe(i.name), str(len(i.files)), i.sha256[:12], safe(_notes(i.kind, i.details)))
     out.print(table, soft_wrap=False)
     typer.echo(f"{len(items)} items")
+    raise typer.Exit(2 if errors else 0)
 
 
 @app.command()
@@ -294,9 +305,12 @@ def check(
 ) -> None:
     """Exit 0 if nothing changed and signatures are valid, 1 if not, 2 on error."""
     ctx = load(home, project)
+    if ctx.unreadable:  # nobody can say nothing changed
+        raise typer.Exit(2)
+    problems = signature_problems(ctx, repo_only, require_signature, allowed_signers)
+    distrust(ctx, allowed_signers)  # so the report shows everything the bad lock would have approved
     found = changes(ctx, repo_only)
     findings = change_findings(ctx, found)
-    problems = signature_problems(ctx, repo_only, require_signature, allowed_signers)
     if as_sarif:
         flat = [f for fs in findings.values() for f in fs]
         typer.echo(json.dumps(sarif.report(ctx.items, flat, found, ctx.project, problems), indent=2))
@@ -327,6 +341,11 @@ def _save(lock: lk.Lock, key: Path | None, signer: str) -> str:
 def _approved(ctx: Ctx, keys: set[str] | None, who: str, keep: set[str] = frozenset()) -> list[lk.Lock]:
     """The locks as they are once `keys` (all if None) are approved. Only those that change. Repo lock entries in `keep` stay as written."""
     when, out = lk.now(), []
+    if ctx.unreadable:  # what an unreadable config held is not gone: leave its entries alone
+        known = {*ctx.current.repo, *ctx.current.machine, *ctx.current.local}
+        for part in (ctx.repo.items if ctx.repo else {}, *((ctx.machine.items, *ctx.machine.projects.values()) if ctx.machine else ())):
+            known |= set(part)
+        keys = {k for k in (known if keys is None else keys) if k.split("/", 1)[0] not in ctx.unreadable}
     if ctx.project and (ctx.repo or ctx.current.repo):
         old = ctx.repo or lk.Lock(lk.repo_lock_path(ctx.project))
         chosen = keys if not keep else (set(old.items) | set(ctx.current.repo) if keys is None else keys) - keep
@@ -612,10 +631,9 @@ def scan(
     if fail_on not in (*rules.SEVERITIES, "never"):
         raise _fail("--fail-on must be high, medium, low or never")
     home, proj = resolve_paths(home, project)
-    try:
-        items = inventory(home, proj)
-    except CollectError as e:
-        raise _fail(str(e)) from e
+    errors: dict[str, str] = {}
+    items = inventory(home, proj, errors)
+    _say_unreadable(errors)
     findings = rules.scan(items)
     if as_sarif:
         typer.echo(json.dumps(sarif.report(items, findings, [], proj), indent=2))
@@ -631,6 +649,8 @@ def scan(
         counts = {s: sum(f.severity == s for f in findings) for s in rules.SEVERITIES}
         hidden = " (low hidden, --all shows them)" if len(shown) < len(findings) else ""
         out.print(", ".join(f"{n} {s}" for s, n in counts.items()) + hidden if findings else "no findings")
+    if errors:
+        raise typer.Exit(2)
     if fail_on != "never" and any(rules.SEVERITIES.index(f.severity) <= rules.SEVERITIES.index(fail_on) for f in findings):
         raise typer.Exit(1)
 

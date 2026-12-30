@@ -27,7 +27,7 @@ Commands look at the repo around the folder you are in (the nearest `.git` or `r
 
 The check before an MCP call reads config files only, so it takes a fraction of a second however large your skills and plugins are. Session start runs the full check. Hook input that can't be read is answered with exit code 2, which blocks. A machine lock folder that is relative or inside the project (through `RIGSEAL_DIR` or `HOME`) denies every MCP call before any lock is read: a repo can set env for hooks, and must not pick the lock it is checked against. `setup` refuses such a folder.
 
-`rigseal setup` adds these for you. To add them by hand instead, for Claude Code, in `~/.claude/settings.json`:
+`rigseal setup` adds these for you, with the full path to `rigseal` when it isn't in a folder every program looks in (an app started from the macOS Dock doesn't see `~/.local/bin`). To add them by hand instead, for Claude Code, in `~/.claude/settings.json`:
 
 ```json
 {
@@ -91,7 +91,7 @@ Adding these by hand changes your settings, so approve once afterwards.
 |---|---|---|
 | R1 | high | an MCP server added, removed or changed without approval |
 | R2 | high | MCP server runs inline shell or interpreter code (`bash -c`, `python -c`), pipes a download into a shell, or lives in a temp folder |
-| R3 | high | project settings that approve themselves: `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `Bash(*)`, `bypassPermissions`, hooks, `apiKeyHelper`, `*_BASE_URL`/proxy env, env that steers hooks (`RIGSEAL_*`, `PATH`, `PYTHONPATH`, `LD_PRELOAD`, `NODE_OPTIONS`, `HOME`, ...); Codex `approval_policy = never`, `danger-full-access`, `model_providers`, hooks; Cursor hooks; Devin hooks; Gemini CLI hooks, `hooksConfig`, tool and server commands, `run_shell_command`, `trust` on its own servers; settings that turn all hooks off |
+| R3 | high | project settings that approve themselves: `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `Bash(*)`, `bypassPermissions`, hooks, `apiKeyHelper`, `statusLine`, `*_BASE_URL`/proxy env, env that steers hooks (`RIGSEAL_*`, `PATH`, `PYTHONPATH`, `LD_PRELOAD`, `NODE_OPTIONS`, `HOME`, ...); Codex `approval_policy = never`, `danger-full-access`, `model_providers`, `notify`, hooks; Cursor hooks; Devin hooks; Gemini CLI hooks, `hooksConfig`, tool and server commands, `run_shell_command`, `trust` on its own servers; settings that turn all hooks off |
 | R7 | high | "install this prerequisite first" next to a direct download (archive, binary, release asset, paste site, shortener, raw IP) |
 | R8 | high | an encoded blob (base64, hex) plus something that decodes it |
 | R9 | medium | a password-protected archive with the password in the text |
@@ -113,6 +113,8 @@ Per-file results are cached in `~/.cache/rigseal/` by file hash, so only new or 
 `rigseal.lock` holds project-level items and is meant to be committed. The machine lock holds your user-level setup and stays on your laptop. In a fresh clone with no `rigseal.lock`, every project MCP server, skill and hook shows up as new. With one, they show up as not approved on this machine until you run `rigseal approve` there once, unless the lock is signed by a key in your `~/.rigseal/allowed_signers`. The same goes for entries a pull adds or changes.
 
 <a id="signing"></a>**Signing.** `init` and `approve` sign each lock with `ssh-keygen -Y sign` using `--key`, `$RIGSEAL_SIGNING_KEY`, or git's SSH `user.signingkey` when it names a key file (a key written into the config itself, as 1Password does, is not used, and the locks stay unsigned). `check` verifies against `.rigseal/allowed_signers` in the repo (or `~/.rigseal/allowed_signers` for the machine lock). The repo can edit its own list, so with `--allowed-signers` or `$RIGSEAL_ALLOWED_SIGNERS` the repo lock must pass that list too. `--require-signature` needs a list from outside the repo: one of those, or `~/.rigseal/allowed_signers`. Without `--require-signature`, a signer who isn't in your `~/.rigseal/allowed_signers` is no error: you approve the lock once on your machine, as you would an unsigned one. The GitHub Action uses the base branch's list on a PR. The first signed `setup`, `init` or `approve` adds your own key to `~/.rigseal/allowed_signers` if that file doesn't exist. After signing, rigseal checks the result and warns if it would not pass, for example after you change your key or git email.
+
+With Windows and Linux on one team, git can check out the same file with different line endings, and then the hashes differ. Put `* text=auto eol=lf` in `.gitattributes`.
 
 On a team, commit `rigseal.lock.sig` next to `rigseal.lock`, and a `.rigseal/allowed_signers` with every teammate's key. To accept a teammate's approvals without being asked, add their line to your own `~/.rigseal/allowed_signers`. Once that file lists your own email, your machine lock has to be signed. The format is git's allowed-signers:
 

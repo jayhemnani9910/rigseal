@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+import re
+import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from rigseal import hooks, signing
@@ -85,6 +87,7 @@ class Ctx:
     current: lk.Current
     repo: lk.Lock | None
     machine: lk.Lock | None
+    unreadable: dict[str, str] = field(default_factory=dict)  # agent -> why its config could not be read
 
     @property
     def project_key(self) -> str:
@@ -100,7 +103,7 @@ def load_ctx(home: Path, project: Path | None, errors: dict[str, str] | None = N
     items = inventory(home, proj, errors, files)
     repo = lk.read_lock(lk.repo_lock_path(proj), repo=True) if proj else None
     machine = lk.read_lock(lk.machine_lock_path(home))
-    return Ctx(home, proj, items, lk.split(items, home, proj or home), repo, machine)
+    return Ctx(home, proj, items, lk.split(items, home, proj or home), repo, machine, errors or {})
 
 
 MAX_SIG_BYTES = 64 * 1024  # an SSH signature is a few hundred bytes
@@ -115,7 +118,7 @@ def changes(ctx: Ctx, repo_only: bool) -> list[lk.Change]:
         result += lk.diff_entries(ctx.machine.items, ctx.current.machine, "machine")
         result += lk.diff_entries(ctx.machine.projects.get(ctx.project_key, {}), ctx.current.local, "machine")
         result = _with_unaccepted(ctx, result)
-    return result
+    return [c for c in result if c.key.split("/", 1)[0] not in ctx.unreadable]  # those items only look removed
 
 
 def _with_unaccepted(ctx: Ctx, found: list[lk.Change]) -> list[lk.Change]:
@@ -152,13 +155,13 @@ def drift(ctx: Ctx) -> tuple[list[lk.Change], str | None]:
     return found, "; ".join(problems) or None
 
 
-def distrust(ctx: Ctx) -> list[str]:
+def distrust(ctx: Ctx, allowed: Path | None = None) -> list[str]:
     """A lock that fails its signature approves nothing: empty it here, so everything it listed shows as a change.
     Returns what was wrong. The emptied lock still says it was signed, so approving can't quietly drop signing."""
     problems = []
     for name in ("repo", "machine"):
         lock = getattr(ctx, name)
-        if lock and (bad := lock_problems(ctx, lock, False)):
+        if lock and (bad := lock_problems(ctx, lock, False, allowed)):
             problems += bad
             setattr(ctx, name, lk.Lock(lock.path, signed_by=lock.signed_by))
     return problems
@@ -228,19 +231,23 @@ AGENTS = ("claude-code", "cursor", "codex", "gemini-cli")
 GATE_EVENTS = ("PreToolUse", "beforeMCPExecution", "BeforeTool")  # run before every MCP call: these read config files only
 
 
-def _session_folder(agent: str, payload: dict) -> Path:
-    """The folder the agent's session belongs to. Claude Code's `cwd` follows every `cd`, so the project folder it
-    gives its hooks comes first. Cursor sends its workspace folders, and so does Codex, ahead of its `cwd`."""
+def _session_folders(agent: str, payload: dict) -> list[Path]:
+    """The folders the agent's session belongs to. Claude Code's `cwd` follows every `cd`, so the project folder it
+    gives its hooks comes first. Cursor and Codex send their workspace folders: each one can bring servers."""
     roots = payload.get("workspace_roots")
-    root = roots[0] if isinstance(roots, list) and roots else None
-    if agent == "codex":
-        order = (root, payload.get("workspace_cwd"), payload.get("cwd"))
-    else:
-        order = (os.environ.get("CLAUDE_PROJECT_DIR") if agent == "claude-code" else None, payload.get("cwd"), root)
-    for value in order:
+    roots = [r for r in roots if isinstance(r, str) and r] if isinstance(roots, list) else []
+    if roots and agent in ("cursor", "codex"):
+        return [Path(_drive_path(r)) for r in dict.fromkeys(roots)]
+    first = os.environ.get("CLAUDE_PROJECT_DIR") if agent == "claude-code" else payload.get("workspace_cwd")
+    for value in (first, payload.get("cwd"), *roots):
         if isinstance(value, str) and value:
-            return Path(value)
-    return Path.cwd()
+            return [Path(value)]
+    return [Path.cwd()]
+
+
+def _drive_path(path: str) -> str:
+    """Editors built on VS Code write a Windows folder as `/c:/work`."""
+    return path[1:] if sys.platform == "win32" and re.match(r"/[A-Za-z]:", path) else path
 
 
 def _account_home() -> Path:
@@ -284,16 +291,20 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
     gate = payload.get("hook_event_name") in GATE_EVENTS
     planted = None
     try:
-        where = _session_folder(agent, payload)
-        if gate and (planted := planted_lock_dir(home, where)):
+        folders = _session_folders(agent, payload)
+        if planted := next((p for f in folders if (p := planted_lock_dir(home, f))), None):
             raise CollectError(planted)  # don't read a lock the repo may have written: it can be huge or hostile
-        ctx = load_ctx(home, project_root(where, home) if where.is_dir() else home, errors, files=not gate)
-        no_lock = ctx.machine is None  # the lock this check read, not one written since
-        found, note = drift(ctx)
+        found, paths, notes, no_lock = [], {}, [], False
+        for top in dict.fromkeys(project_root(f, home) if f.is_dir() else home for f in folders):
+            ctx = load_ctx(home, top, errors, files=not gate)
+            no_lock = no_lock or ctx.machine is None  # the lock this check read, not one written since
+            here, problem = drift(ctx)
+            found += [c for c in here if c.key not in {f.key for f in found}]
+            paths |= {k: v for k, v in item_paths(ctx).items() if k not in paths}
+            notes.append(problem)
+        note = "; ".join(dict.fromkeys(filter(None, notes))) or None
         if gate:  # no file was hashed, so only what the configs say about MCP servers means anything
             found = [c for c in found if c.key.split("/", 3)[2:3] == ["mcp"]]
-        paths = item_paths(ctx)
-        found = [c for c in found if c.key.split("/", 1)[0] not in errors]  # an unreadable agent's items only look removed
         if errors:
             note = " ".join(filter(None, [note, f"rigseal could not read the config of: {', '.join(sorted(errors))}."]))
         broken = errors.get(agent)
@@ -305,8 +316,6 @@ def run_hook(agent: str, home: Path, raw: bytes) -> tuple[str | None, str | None
             # The hook is installed, so the lock was deleted or setup never finished. Deleting a file must not open the gate.
             where_lock = lk.machine_lock_path(home.expanduser().resolve())
             broken = f"there is no machine lock at {where_lock}. Run `rigseal setup`, or `rigseal setup --remove` to turn rigseal off" if gate else None
-        if planted:
-            broken = planted
         if agent == "claude-code":
             reply, code = hooks.claude_code(payload, found, paths, note, broken)
         elif agent == "codex":

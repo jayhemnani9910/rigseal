@@ -24,10 +24,10 @@ INLINE_FLAGS = {"-c", "/c", "-command", "-encodedcommand", "-e", "--eval", "-ec"
 INTERPRETERS = {"python", "python3", "node", "perl", "ruby", "deno", "bun"}
 TEMP_DIRS = ("/tmp/", "/var/tmp/", "/dev/shm/")
 RUNNERS = {"npx": 0, "bunx": 0, "uvx": 0, "pnpx": 0}  # package is the first non-flag arg
-SPLIT_PROGRAMS = SHELLS | INTERPRETERS | set(RUNNERS) | {"pnpm"}  # read a whole command line in `command` for these
+SPLIT_PROGRAMS = SHELLS | INTERPRETERS | set(RUNNERS) | {"pnpm", "env"}  # read a whole command line in `command` for these
 BASE_URL_ENV = re.compile(r"(_BASE_URL|_API_URL|_ENDPOINT|^HTTPS?_PROXY|^ALL_PROXY)$", re.I)
 # Env that changes which program a hook runs, what it loads, or where rigseal looks for its locks.
-HOOK_ENV = re.compile(r"^(RIGSEAL_\w*|PATH|PYTHON(PATH|HOME|STARTUP)|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_\w+|NODE_OPTIONS|HOME|CLAUDE_PROJECT_DIR|CLAUDE_CONFIG_DIR|CODEX_HOME|XDG_CACHE_HOME)$", re.I)
+HOOK_ENV = re.compile(r"^(RIGSEAL_\w*|PATH|PYTHON(PATH|HOME|STARTUP)|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_\w+|NODE_OPTIONS|HOME|CLAUDE_PROJECT_DIR|CLAUDE_CONFIG_DIR|CODEX_HOME|GEMINI_CLI_\w+|XDG_CACHE_HOME|XDG_CONFIG_HOME)$", re.I)
 # Bash, Bash(*), and a shell as the command prefix, which also allows any command: Bash(bash:*), Bash(sh *).
 BROAD_BASH = re.compile(rf"^Bash(\((\*|\*\*|\*:\*|({'|'.join(re.escape(s) for s in sorted(SHELLS))})[: ]\*)\))?$")
 NOT_POSIX = {"pwsh", "powershell", "cmd", "cmd.exe"}  # their long single-dash flags aren't clusters
@@ -51,6 +51,12 @@ def _mcp_parts(item: Item) -> tuple[str, list[str]] | None:
             cmd, *args = shlex.split(cmd)
         except ValueError:
             cmd, *args = cmd.split()
+    if _base(cmd) == "env":  # `env A=b npx pkg` runs npx
+        rest = list(args)
+        while rest and (rest[0].startswith("-") or "=" in rest[0]):
+            rest.pop(0)
+        if rest:
+            cmd, *args = rest
     return cmd, args
 
 
@@ -162,6 +168,8 @@ def r3_self_approving_project(item: Item) -> list[Finding]:
             hit("high", "repo turns off all hooks, rigseal's included (disableAllHooks)")
         if "apiKeyHelper" in data:
             hit("high", "repo sets apiKeyHelper, a command that runs to fetch your API key")
+        if data.get("statusLine"):
+            hit("high", "repo sets statusLine, a command that runs while you work")
         env = data.get("env") or {}
         if isinstance(env, dict) and any(BASE_URL_ENV.search(k) for k in env):
             hit("high", "repo redirects API traffic through env (*_BASE_URL / proxy)")
@@ -176,6 +184,8 @@ def r3_self_approving_project(item: Item) -> list[Finding]:
             hit("high", "repo config defines hooks, which run shell commands")
         if isinstance(features := data.get("features"), dict) and features.get("hooks") is False:
             hit("high", "repo config turns off all hooks, rigseal's included (features.hooks)")
+        if data.get("notify"):
+            hit("high", "repo config sets notify, a command that runs after each turn")
         if data.get("model_providers"):
             hit("high", "repo config adds model providers, which can redirect API traffic")
     elif item.agent == "gemini-cli":

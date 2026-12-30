@@ -171,13 +171,14 @@ def text_findings(item: Item) -> list[Finding]:
     if item.kind not in TEXT_RULE_KINDS:
         return []
     key = item_key(item)
-    seen: set[str] = set()
-    out: list[Finding] = []
+    worst: dict[str, Finding] = {}  # one finding per rule per item: the first file, or the first where it is high
     for rel, hits in item.file_hits:
         for rule, sev, msg in hits:
-            if rule not in seen:  # one finding per rule per item, naming the first file
-                seen.add(rule)
-                out.append(Finding(rule, sev, key, f"{msg} ({rel})", file=rel))
+            here = Finding(rule, sev, key, f"{msg} ({rel})", file=rel)
+            if rule not in worst or (sev == "high" and worst[rule].severity != "high"):
+                worst[rule] = here
+
+    out = list(worst.values())
 
     # R12: hidden folders, binaries or archives shipped inside a skill, command or agent.
     if item.kind in ("skill", "command", "agent"):

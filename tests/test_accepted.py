@@ -285,3 +285,16 @@ def test_a_merge_conflict_says_what_to_do(env):
     write(project / "rigseal.lock", '{\n<<<<<<< HEAD\n"a": 1\n=======\n"b": 2\n>>>>>>> x\n}')
     r = cli(home, project, "diff")
     assert r.exit_code == 2 and "merge conflicts" in r.output and "rigseal approve" in r.output
+
+
+def test_check_reports_what_a_badly_signed_lock_would_have_approved(env, tmp_path, key):
+    """Before, a pull request that added a server and edited the signed lock to match showed only a signature error."""
+    _, project = env
+    sign_as_author(tmp_path, key)
+    servers(project, db="db-mcp", evil="bash")
+    other = json.loads((project / "rigseal.lock").read_text())
+    other["items"]["claude-code/project/mcp/evil"] = other["items"][DB]
+    write(project / "rigseal.lock", json.dumps(other))
+    r = cli(tmp_path / "ci", project, "check", "--repo", "--sarif")
+    rules = {x["ruleId"] for x in json.loads(r.stdout)["runs"][0]["results"]}
+    assert r.exit_code == 1 and {"SIGNATURE", "DRIFT", "R1"} <= rules

@@ -23,6 +23,7 @@ TEXT_SUFFIXES = {
 SHELL_SUFFIXES = {".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd"}
 CODE_SUFFIXES = {".py", ".js", ".mjs", ".cjs", ".ts", ".rb", ".pl"}
 PROSE_SUFFIXES = {".md", ".mdc", ".txt", ".rules"}  # text the agent reads as instructions
+PROSE_NAMES = (".cursorrules", ".windsurfrules")  # instruction files without a suffix
 MAX_BYTES = 512 * 1024
 # Vendored code: still hashed (so any change is drift), but not read for capabilities.
 SKIP_DIRS = {"node_modules", ".venv", "venv", "site-packages", "__pycache__", ".git"}
@@ -100,7 +101,7 @@ def _split_items(value: str) -> list[str]:
 
 
 def _read(path: Path) -> str | None:
-    if path.suffix.lower() not in TEXT_SUFFIXES and path.name not in (".cursorrules",):
+    if path.suffix.lower() not in TEXT_SUFFIXES and path.name not in PROSE_NAMES:
         return None
     try:
         info = path.stat()
@@ -114,7 +115,7 @@ def _read(path: Path) -> str | None:
 def analyze_file(text: str, name: str, suffix: str) -> dict:
     """Everything we learn from one file's text. Depends only on the text, name and suffix, so it can be cached."""
     result: dict = {}
-    if found := hidden_chars(text, prose=suffix in PROSE_SUFFIXES or name == ".cursorrules"):
+    if found := hidden_chars(text, prose=suffix in PROSE_SUFFIXES or name in PROSE_NAMES):
         result["hidden"] = found
     lowered = text.lower()
     if any(h in lowered for h in SENSITIVE_HINTS):
@@ -157,7 +158,7 @@ def extract(item: Item, cache: Cache | None = None) -> dict:
         if SKIP_DIRS.intersection(Path(rel).parts[:-1]):
             continue
         suffix = full.suffix.lower()
-        if suffix not in TEXT_SUFFIXES and full.name != ".cursorrules":
+        if suffix not in TEXT_SUFFIXES and full.name not in PROSE_NAMES:
             continue
         ckey = f"{hashes[rel]}:{suffix or full.name}"
         result = cache.get(ckey) if cache else None

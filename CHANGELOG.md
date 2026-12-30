@@ -10,6 +10,12 @@
 - Settings files are compared key by key. Changing the theme or model, or an agent rewriting the same settings, is no longer a change; neither is Codex noting that you trusted a hook or a folder, or git activity inside a skill that is a checkout. **Settings files, npx/uvx servers and skills with a `.git` folder show up once after the upgrade: approve them, and commit `rigseal.lock`.**
 - `diff` and `approve` show what a server runs (program, package and version, host, env names), before and after, and which settings keys changed.
 - `approve db` works when only one pending item has that name.
+- Hooks call rigseal by its full path when only your shell finds it. An app started from the macOS Dock doesn't look in `~/.local/bin`, so its hook failed and every MCP call was denied. Set up before? Run `rigseal setup --remove`, then `rigseal setup`.
+- Cursor and Codex: every workspace folder is checked, not only the first.
+- `check` lists what a badly signed lock would have approved, in the pull request comment and SARIF too. It showed only the signature error.
+- One agent's broken config no longer stops `diff`, `approve` and `scan` for the others. It is named, its lock entries are kept, and the exit code of `check`, `status` and `scan` is still 2.
+- A lock folder inside the project is refused at session start too, not only before MCP calls.
+- R3 flags a repo's `statusLine`, Codex `notify` and `GEMINI_CLI_*` env. R2 and R16 look through `env`. `.windsurfrules` is read like `.cursorrules`. A high finding is no longer hidden by a medium one of the same rule in an earlier file.
 - A merge conflict in `rigseal.lock` gets a message that says what to do.
 - `setup` accepts the hooks it adds itself, so there is no second approve.
 - `approve` no longer asks for a signing key when only the machine lock changes and the signed lock is the repo's.

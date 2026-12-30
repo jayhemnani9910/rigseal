@@ -6,7 +6,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,8 +36,29 @@ class Target:
     probes: dict[str, tuple[str, ...]] | None = None  # event -> values its matcher must fire for; None: no matchers
 
 
+SYSTEM_FOLDERS = ("/bin", "/usr/bin", "/usr/local/bin")
+
+
+def _full(command: str) -> str:
+    """The command with the full path to rigseal, when it lives where only your shell looks. An app started from the
+    macOS Dock doesn't have ~/.local/bin in its PATH: a bare name would fail there, and a failed hook denies every call."""
+    program = shutil.which("rigseal")
+    if sys.platform == "win32" or not program or not os.path.isabs(program) or str(Path(program).parent) in SYSTEM_FOLDERS:
+        return command
+    return shlex.quote(program) + command.removeprefix("rigseal")
+
+
 def targets(home: Path) -> list[Target]:
     """One target per agent that is installed, which means its folder exists."""
+    found = _targets(home)
+    for t in found:
+        for entry in t.wanted.values():
+            for hook in entry.get("hooks", [entry]):
+                hook["command"] = _full(t.command)
+    return found
+
+
+def _targets(home: Path) -> list[Target]:
     found = []
     if (home / ".claude").is_dir():
         wanted = {
@@ -124,7 +147,13 @@ def _runs(h: object, command: str) -> bool:
     """True if a hook runs `rigseal hook <agent>`, by name or by a path to rigseal, not some other program ending so."""
     if not isinstance(h, dict) or not isinstance(cmd := h.get("command"), str):
         return False
-    return cmd == command or cmd.endswith((" " + command, "/" + command, "\\" + command))
+    if cmd == command or cmd.endswith((" " + command, "/" + command, "\\" + command)):
+        return True
+    try:
+        words = shlex.split(cmd)  # a quoted path with spaces
+    except ValueError:
+        return False
+    return len(words) == 3 and Path(words[0]).name == "rigseal" and words[1:] == command.split()[1:]
 
 
 def _ours(entries: list, command: str, probes: tuple[str, ...] | None = None) -> dict | None:
@@ -194,7 +223,7 @@ def hooks_off(agent: str, settings: dict, command: str) -> str | None:
     if agent == "gemini-cli" and isinstance(config, dict):
         if config.get("enabled") is False:
             return "hooksConfig.enabled"
-        if isinstance(config.get("disabled"), list) and command in config["disabled"]:
+        if isinstance(config.get("disabled"), list) and any(_runs({"command": c}, command) for c in config["disabled"]):
             return "hooksConfig.disabled"
     return None
 

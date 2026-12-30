@@ -112,7 +112,7 @@ def _extensions(root: Path) -> list[Item]:
         if manifest is None:
             continue
         name = str(manifest.get("name") or d.name)
-        details["version"] = str(manifest.get("version"))
+        details["version"] = manifest.get("version")
         items.append(common.tree_item(AGENT, d, "plugin", "plugin", name, details))
         servers = manifest.get("mcpServers")
         servers = {f"{name}:{n}": c for n, c in servers.items()} if isinstance(servers, dict) else {}
