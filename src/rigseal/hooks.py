@@ -221,8 +221,9 @@ def copilot(payload: dict, found: list[Change], note: str | None, broken: str | 
     note = show(note, 600) if note else None
     if event == "SessionStart":
         reply, _ = _session_start(found, note)
-        context = (reply or {}).get("hookSpecificOutput", {}).get("additionalContext")
-        return ({**reply, "additionalContext": context} if context else reply), None, 0
+        if reply and "hookSpecificOutput" in reply:
+            reply["additionalContext"] = reply["hookSpecificOutput"]["additionalContext"]
+        return reply, None, 0
     if event != "PreToolUse" or not copilot_mcp_tool(payload):
         return None, None, 0
     if broken:

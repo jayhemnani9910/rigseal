@@ -6,9 +6,10 @@ import shutil
 import sys
 import time
 from collections import Counter
+from collections.abc import Set
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 from rich.console import Console
@@ -35,7 +36,7 @@ from rigseal.core import (
 )
 from rigseal.core import changes as _changes
 from rigseal.hooks import STATUS
-from rigseal.model import CollectError, Finding, Item
+from rigseal.model import CollectError, Finding
 from rigseal.signing import SignError
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -171,7 +172,7 @@ def print_changes(found: list[lk.Change], findings: dict[str, list[Finding]], al
             out.print(f"    same {'package' if 'package' in c.after else 'command' if 'command' in c.after else 'host'}; its args, env values or other settings changed")
 
 
-def _detail_change(name: str, old: object, new: object) -> str:
+def _detail_change(name: str, old: Any, new: Any) -> str:
     """One line for a detail that changed, with both values. Details never hold secrets."""
     label = name.removesuffix("_keys").replace("_", " ")
     if isinstance(old or [], list) and isinstance(new or [], list) and (old or new):
@@ -338,7 +339,7 @@ def _save(lock: lk.Lock, key: Path | None, signer: str) -> str:
     return f"wrote and signed {safe(lock.path)}{also}"
 
 
-def _approved(ctx: Ctx, keys: set[str] | None, who: str, keep: set[str] = frozenset()) -> list[lk.Lock]:
+def _approved(ctx: Ctx, keys: set[str] | None, who: str, keep: Set[str] = frozenset()) -> list[lk.Lock]:
     """The locks as they are once `keys` (all if None) are approved. Only those that change. Repo lock entries in `keep` stay as written."""
     when, out = lk.now(), []
     if ctx.unreadable:  # what an unreadable config held is not gone: leave its entries alone
