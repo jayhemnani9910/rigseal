@@ -161,7 +161,10 @@ def read_lock(path: Path, repo: bool = False) -> Lock | None:
     except FileNotFoundError:
         return None
     except (OSError, ValueError, RecursionError) as e:
-        raise CollectError(f"cannot read lock {path}: {e}") from e
+        fix = "Restore it from git, or take it away and run `rigseal approve`" if repo else "Take it away and run `rigseal setup` again"
+        raise CollectError(f"cannot read lock {path}: {e}. {fix}") from e
+    if isinstance(doc, dict) and isinstance(v := doc.get("lockfileVersion"), int) and v > LOCK_VERSION:
+        raise CollectError(f"{path} was written by a newer rigseal. Update rigseal")
     if not isinstance(doc, dict) or doc.get("lockfileVersion") != LOCK_VERSION:
         raise CollectError(f"{path}: not a rigseal v{LOCK_VERSION} lockfile")
     items, projects, signed_by = doc.get("items") or {}, doc.get("projects") or {}, doc.get("signedBy")

@@ -60,8 +60,22 @@ def _config(path: Path, scope: str, items: list[Item]) -> dict | None:
         if not shown["hooks"]:
             del shown["hooks"]
     items.append(common.settings_item(AGENT, path, shown, scope, RISKY_CONFIG_KEYS, COSMETIC_KEYS))
-    items += common.mcp_items(AGENT, data.get("mcp_servers"), scope, path)
+    items += common.mcp_items(AGENT, _servers(data.get("mcp_servers")), scope, path)
     return data
+
+
+def _servers(servers: object) -> object:
+    """Without `tools.<name>.approval_mode`: Codex writes your "always allow" on a tool there, and that must not count as
+    another server and block its calls. The settings item still covers it."""
+    if not isinstance(servers, dict):
+        return servers
+    out = {}
+    for name, cfg in servers.items():
+        if isinstance(cfg, dict) and isinstance(tools := cfg.get("tools"), dict):
+            kept = {t: {k: v for k, v in c.items() if k != "approval_mode"} if isinstance(c, dict) else c for t, c in tools.items()}
+            cfg = {k: v for k, v in cfg.items() if k != "tools"} | ({"tools": kept} if (kept := {t: c for t, c in kept.items() if c != {}}) else {})
+        out[name] = cfg
+    return out
 
 
 def _hooks(path: Path, scope: str, within: Path | None = None) -> list[Item]:

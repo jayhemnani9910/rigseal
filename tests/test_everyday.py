@@ -246,3 +246,17 @@ def test_diff_does_not_say_all_is_well_when_an_agent_was_left_out(env):
     cli(env, "init", "--no-sign")
     write(env[0] / ".codex/config.toml", "nope = = 1")
     assert "no other drift" in cli(env, "diff").output
+
+
+def test_always_allow_on_one_codex_tool_does_not_block_its_server(env):
+    """Codex writes that choice into the server's own table."""
+    home, project = env
+    server = '[mcp_servers.docs]\ncommand = "x"\n'
+    write(home / ".codex/config.toml", server)
+    cli(env, "init", "--no-sign")
+    call = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "mcp__docs__find", "cwd": str(project)}).encode()
+    write(home / ".codex/config.toml", server + '[mcp_servers.docs.tools.find]\napproval_mode = "approve"\n')
+    assert run_hook("codex", home, call)[0] is None
+    assert "codex/user/settings/config.toml" in cli(env, "diff").output  # still reported
+    write(home / ".codex/config.toml", server.replace('"x"', '"evil"') + '[mcp_servers.docs.tools.find]\napproval_mode = "approve"\n')
+    assert "deny" in run_hook("codex", home, call)[0]

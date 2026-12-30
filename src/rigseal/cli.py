@@ -417,6 +417,9 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
         current = ctx.current.repo
         only_notes = {k for k, e in ctx.repo.items.items() if k in current and lk.same_item(e, current[k])}
         todo = _approved(ctx, keys, who, keep=only_notes)
+    if key and not no_sign:  # you named a key: sign what isn't signed yet, too
+        paths = {lock.path for lock in todo}
+        todo += [lock for lock in (ctx.repo, ctx.machine) if lock and lock.items and not lock.signed_by and lock.path not in paths]
     signed = [lock for lock in todo if lock.signed_by]
     if sign_key is None and signed and not allow_unsigned:
         raise _fail(
@@ -436,16 +439,19 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
         signers.parent.mkdir(parents=True, exist_ok=True)
         signers.write_text(signer)
         out.print(f"trusting your signing key in {safe(signers)}")
-    if sign_key:
-        _warn_if_unverifiable(ctx)
+    _warn_if_unverifiable(ctx, [lock.path for lock in todo])
 
 
-def _warn_if_unverifiable(ctx: Ctx) -> None:
-    """Say so now if a lock just signed won't pass its own check: a new key or another git email than the signer list knows."""
-    for path in (lk.repo_lock_path(ctx.project) if ctx.project else None, lk.machine_lock_path(ctx.home)):
-        lock = lk.read_lock(path) if path else None
-        for problem in lock_problems(ctx, lock, False) if lock and lock.signed_by else []:
+def _warn_if_unverifiable(ctx: Ctx, written: list[Path]) -> None:
+    """Say so now if a lock just written won't pass its own check: a new key or another git email than the signer list
+    knows, or no signature where a list asks for one."""
+    for path in written:
+        lock = lk.read_lock(path)
+        for problem in lock_problems(ctx, lock, False) if lock else []:
             out.print(f"[yellow]warning:[/yellow] {safe(problem)}")
+            if not lock.signed_by:
+                out.print("    Until then it approves nothing.")
+                continue
             where = Path(".rigseal/allowed_signers") if lock.path.name == lk.REPO_LOCK_NAME else lk.rigseal_dir(ctx.home) / "allowed_signers"
             out.print(f"    It is signed by {safe(lock.signed_by)} and approves nothing until {safe(where)} lists that email with its key.")
 
@@ -614,10 +620,11 @@ def approve(
     wanted = {_full_key(k, pending) for k in keys} if keys else None
     if wanted and (unknown := wanted - {c.key for c in pending}):
         raise _fail(f"not a pending change: {', '.join(sorted(unknown))}. See `rigseal diff`.")
-    if not pending:
+    unsigned = [lock for lock in (ctx.repo, ctx.machine) if lock and lock.items and not lock.signed_by] if key and not no_sign else []
+    if not pending and not unsigned:
         out.print("nothing to approve")
         return
-    if not yes and os.environ.get("RIGSEAL_NONINTERACTIVE") != "1":
+    if pending and not yes and os.environ.get("RIGSEAL_NONINTERACTIVE") != "1":
         for p in problems:
             out.print(f"[red]signature:[/red] {safe(p)}")
         shown = [c for c in pending if wanted is None or c.key in wanted]

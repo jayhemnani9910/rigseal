@@ -465,3 +465,50 @@ def test_a_skill_with_its_own_git_inside_an_ignored_folder(skill):
     first = pending(home, project)
     write(project / ".claude/skills/a/SKILL.md", "x")  # sorts before it
     assert pending(home, project).keys() - first.keys() == {"claude-code/project/skill/a"}
+
+
+# --- signing dead ends ------------------------------------------------------------
+
+
+def test_stopping_to_sign_says_how(env, key):
+    """The error suggests --allow-unsigned; with the signer list still there, the unsigned lock would approve nothing."""
+    home, project = env
+    cli(home, project, "approve", "-y", "--key", str(key))
+    servers(project, db="db-mcp2")
+    r = cli(home, project, "approve", "-y", "--no-sign", "--allow-unsigned")
+    listed = home / ".rigseal/allowed_signers"
+    assert "warning:" in r.output and f"delete {listed}" in r.output
+    reply = json.loads(run_hook("claude-code", home, json.dumps({"hook_event_name": "PreToolUse", "tool_name": "mcp__db__q", "cwd": str(project)}).encode())[0])
+    assert "is not signed" in reply["hookSpecificOutput"]["permissionDecisionReason"]
+    listed.unlink()
+    assert not denied(home, project) and cli(home, project, "check").exit_code == 0
+
+
+def test_approve_with_a_key_signs_locks_that_are_not_signed_yet(env, key):
+    home, project = env
+    cli(home, project, "approve", "-y", "--no-sign")
+    assert "nothing to approve" in cli(home, project, "approve", "-y", "--no-sign").output
+    r = cli(home, project, "approve", "-y", "--key", str(key))
+    assert r.exit_code == 0 and (project / "rigseal.lock.sig").exists() and (home / ".rigseal/machine.lock.sig").exists(), r.output
+    r = cli(home, project, "check", "--require-signature")
+    assert r.exit_code == 0, r.output
+    assert "nothing to approve" in cli(home, project, "approve", "-y", "--key", str(key)).output
+
+
+def test_a_signer_who_is_not_listed_is_named(env, tmp_path, key):
+    home, project = env
+    sign_as_author(tmp_path, key)
+    write(tmp_path / "list", "")
+    r = cli(home, project, "check", "--repo", "--allowed-signers", str(tmp_path / "list"))
+    assert r.exit_code == 1 and "me@example.com signed it" in r.output and "does not list" in r.output
+
+
+def test_lock_errors_say_what_to_do(env):
+    home, project = env
+    write(project / "rigseal.lock", "{")
+    assert "git" in cli(home, project, "check").output
+    write(project / "rigseal.lock", '{"lockfileVersion": 99}')
+    assert "newer rigseal" in cli(home, project, "check").output
+    (project / "rigseal.lock").unlink()
+    write(home / ".rigseal/machine.lock", "{")
+    assert "rigseal setup" in cli(home, project, "check").output

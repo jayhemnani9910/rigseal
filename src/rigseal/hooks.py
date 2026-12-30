@@ -69,7 +69,10 @@ def _covers(item_path: str | None, file_path: str) -> bool:
     return f == p or p in f.parents
 
 
-def _deny_text(c: Change) -> str:
+def _deny_text(c: Change, note: str | None = None) -> str:
+    """`note` says what is wrong with a lock's signature: then approving again is not enough."""
+    if note:
+        return f"{_deny_text(c)} Signature problem: {note}"
     if c.status == "unaccepted":
         return f'rigseal: MCP server "{show(_parts(c.key)[3])}" came with this repo\'s rigseal.lock and is not approved on this machine yet ("{show(c.key)}"). {FIX}'
     return f'rigseal: MCP server "{show(_parts(c.key)[3])}" was {c.status} since the last approve ("{show(c.key)}"). {FIX}'
@@ -118,7 +121,7 @@ def claude_code(payload: dict, found: list[Change], paths: dict[str, str], note:
         c = (drifted.get(_norm(name)) if isinstance(name, str) and name else None) or drifted.get(_server_in_tool(tool, drifted))
         if c is None:
             return None, 0
-        return _claude_deny(_deny_text(c)), 0
+        return _claude_deny(_deny_text(c, note)), 0
 
     return None, 0
 
@@ -172,7 +175,7 @@ def codex(payload: dict, found: list[Change], paths: dict[str, str], note: str |
             return None, 0
         names = _codex_names(tool)
         if hit := next((n for n in names if n in drifted), None):
-            return _claude_deny(_deny_text(drifted[hit])), 0
+            return _claude_deny(_deny_text(drifted[hit], note)), 0
         known = drifted_servers([Change(k, "known", "") for k in paths], "codex")
         if any(n in known for n in names):
             return None, 0
@@ -198,7 +201,7 @@ def gemini(payload: dict, found: list[Change], note: str | None, broken: str | N
         server = info.get("server_name") if isinstance(info, dict) else None
         if isinstance(server, str) and server:
             c = drifted.get(_norm(server))
-            return ({"decision": "deny", "reason": _deny_text(c)} if c else None), 0
+            return ({"decision": "deny", "reason": _deny_text(c, note)} if c else None), 0
         if drifted:  # e.g. read_mcp_resource, which reaches a server without naming it
             return {"decision": "deny", "reason": f"rigseal: a Gemini CLI MCP server changed since the last approve, and this tool doesn't say which server it uses. {FIX}"}, 0
     return None, 0
@@ -232,10 +235,10 @@ def copilot(payload: dict, found: list[Change], note: str | None, broken: str | 
     tool = str(payload["tool_name"])
     if tool.startswith("mcp_"):  # the middle part is a name the server gives itself, so it can't be tied to a config entry
         if drifted:
-            return None, f"{_deny_text(drifted[0])} VS Code doesn't say which server a call goes to, so all MCP calls wait for that.", 2
+            return None, f"{_deny_text(drifted[0], note)} VS Code doesn't say which server a call goes to, so all MCP calls wait for that.", 2
         return None, None, 0
     hit = next((c for c in drifted if _copilot_server(_parts(c.key)[3], tool)), None)
-    return (None, _deny_text(hit), 2) if hit else (None, None, 0)
+    return (None, _deny_text(hit, note), 2) if hit else (None, None, 0)
 
 
 def _copilot_server(name: str, tool: str) -> bool:
@@ -269,7 +272,7 @@ def cursor(payload: dict, found: list[Change], note: str | None, broken: str | N
         c = drifted_servers(found, "cursor").get(_norm(str(server)))
         if c is None:
             return ({"permission": "allow", "user_message": note} if note else {"permission": "allow"}), 0
-        msg = _deny_text(c)
+        msg = _deny_text(c, note)
         return {"permission": "deny", "user_message": msg, "agent_message": msg}, 0
 
     return None, 0

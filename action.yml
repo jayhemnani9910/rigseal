@@ -82,13 +82,19 @@ runs:
           if [ "$CODE" = "0" ]; then
             echo "### rigseal: no unapproved agent config changes"
           else
-            echo "### rigseal: agent config changed without approval"
+            if [ "$CODE" = "1" ]; then
+              echo "### rigseal: agent config is not approved"
+            else
+              echo "### rigseal: the check could not run"
+            fi
             echo
             echo '```'
             tr '`' "'" < "$RUNNER_TEMP/rigseal.txt"  # names come from the pull request: they must not close this block
             echo '```'
             echo
-            echo "If these changes are intended, run \`rigseal approve\` locally and commit \`rigseal.lock\`."
+            if [ "$CODE" = "1" ]; then
+              echo "If this is intended, run \`rigseal approve\` locally and commit \`rigseal.lock\`, and \`rigseal.lock.sig\` if you sign. A new signer has to be in \`.rigseal/allowed_signers\` on the base branch first."
+            fi
           fi
         } > "$body"
         post() {

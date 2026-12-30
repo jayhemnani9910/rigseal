@@ -119,7 +119,7 @@ def changes(ctx: Ctx, repo_only: bool) -> list[lk.Change]:
     result = lk.diff_entries(ctx.repo.items if ctx.repo else {}, ctx.current.repo, "repo")
     if not repo_only:
         if ctx.machine is None:
-            raise NotSetUp(f"no machine lock at {lk.machine_lock_path(ctx.home)}. Run `rigseal setup` first, or pass --repo to check only this repo's lock.")
+            raise NotSetUp(f"no machine lock at {lk.machine_lock_path(ctx.home)}. Run `rigseal setup` first. `check` and `diff` can look at this repo's lock alone with --repo.")
         result += lk.diff_entries(ctx.machine.items, ctx.current.machine, "machine")
         local = lk.diff_entries(ctx.machine.projects.get(ctx.project_key, {}), ctx.current.local, "machine")
         known = ctx.machine.accepted.get(ctx.repo_key, {})  # accepted before, say on another branch or in another worktree
@@ -195,7 +195,7 @@ def lock_problems(ctx: Ctx, lock: lk.Lock, require: bool, allowed: Path | None =
             return [f"{lock.path} says it is signed by {lock.signed_by} but {lock.sig_path.name} is missing"]
         needed = signers.is_file() or named if project else signers.is_file()
         if require or needed:  # once signers are set up, unsigned is not ok
-            fix = "" if project else f". {machine_list} exists, so it has to be: run `rigseal approve --key <your SSH key>`"
+            fix = "" if project else f". {machine_list} exists, so it has to be: run `rigseal approve --key <your SSH key>`, or delete {machine_list} to stop signing"
             return [f"{lock.path} is not signed{fix}"]
         return []
     if not lock.signed_by:

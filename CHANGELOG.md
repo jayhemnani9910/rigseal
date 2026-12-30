@@ -16,6 +16,9 @@
 - After a pull, `diff` shows what changed since you approved it on this machine.
 - Files git ignores inside a project's skill (`__pycache__`, `node_modules`) no longer count: CI and teammates don't have them.
 - The first `setup` lists the project's MCP servers before it asks.
+- Codex: "always allow" on one tool no longer blocks its server. It is still reported, as a settings change.
+- `approve --key` also signs locks that have no signature yet. After an unsigned approve on a machine that signs, rigseal says why the lock doesn't count and how to stop signing.
+- Lock and signature errors say what to do next, in the deny message and the pull request comment too.
 - `approve db` works when only one pending item has that name.
 - Hooks call rigseal by its full path when only your shell finds it. An app started from the macOS Dock doesn't look in `~/.local/bin`, so its hook failed and every MCP call was denied. Set up before? Run `rigseal setup --remove`, `rigseal setup`, then `rigseal approve`. `setup` also repairs a hook whose rigseal is gone, for example after you deleted a venv.
 - Cursor and Codex: every workspace folder is checked, not only the first.
