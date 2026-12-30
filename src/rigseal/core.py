@@ -123,7 +123,8 @@ def load_ctx(home: Path, project: Path | None, errors: dict[str, str] | None = N
     ctx = Ctx(home, proj, items, lk.split(items, home, proj or home), repo, machine, errors or {})
     if proj and repo:
         gone = {k: str(e.get("path", "")) for k, e in repo.items.items() if k not in ctx.current.repo and (files or k.split("/")[2:3] == ["mcp"])}  # the gate reads no others
-        absent = {k for k, path in gone.items() if not (proj / path).exists()}  # from a file that is here, it was really removed
+        # From a file that is here, it was really removed. Of a script, the config that names it can be what is missing.
+        absent = {k for k, path in gone.items() if k.split("/")[2:3] == ["script"] or not (proj / path).exists()}
         if absent and is_sparse(proj):
             ctx.left_out = absent
         if files and not (proj / SIGNERS).exists() and tracked(proj, SIGNERS):

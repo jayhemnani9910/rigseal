@@ -592,3 +592,40 @@ def test_the_ignore_list_is_not_copied_for_every_skill(env, monkeypatch):
     monkeypatch.setattr(model, "_hash_tree", lambda root, ignore: given.add(id(ignore)) or real(root, ignore))
     core.inventory(*env)
     assert len(given) == 1
+
+
+def test_an_ignored_plugin_in_a_skill_folder(env):
+    """`.claude-plugin/plugin.json` makes it a plugin, with or without a SKILL.md."""
+    _, repo = env
+    write(repo / ".gitignore", ".claude/\n")
+    write(repo / ".claude/skills/plug/.claude-plugin/plugin.json", {"name": "plug"})
+    write(repo / ".claude/skills/plug/hooks/hooks.json", {"hooks": {}})
+    assert "local/skill/plug" in seen(env, lambda: write(repo / ".claude/skills/plug/hooks/hooks.json", {"hooks": {"Stop": []}}))
+
+
+def test_a_script_whose_config_a_sparse_checkout_leaves_out(env):
+    _, repo = env
+    write(repo / ".claude/settings.json", {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "scripts/lint.sh"}]}]}})
+    write(repo / "scripts/lint.sh", "x")
+    write(repo / "packages/web/x", "x")
+    cli(env, "init", "--no-sign")
+    lock = (repo / "rigseal.lock").read_text()
+    assert "script/scripts/lint.sh" in lock
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "x")
+    git(repo, "sparse-checkout", "set", "--cone", "packages/web", "scripts")
+    assert cli(env, "check").exit_code == 0
+    cli(env, "approve", "-y", "--no-sign")
+    assert (repo / "rigseal.lock").read_text() == lock
+
+
+@pytest.mark.parametrize("at, to, kind", [(".claude/skills/s", ".agents/skills/s", "skill/s"), (".claude/commands", "prompts", "command/a")])
+def test_an_ignored_link_to_a_tracked_folder_is_yours(env, at, to, kind):
+    _, repo = env
+    write(repo / ".gitignore", ".claude/\n")
+    write(repo / to / ("SKILL.md" if "skill" in kind else "a.md"), "x")
+    (repo / at).parent.mkdir(parents=True)
+    (repo / at).symlink_to(repo / to)
+    cli(env, "init", "--no-sign")
+    assert f"claude-code/local/{kind}" in (env[0] / ".rigseal/machine.lock").read_text()
+    assert f"claude-code/project/{kind}" not in (repo / "rigseal.lock").read_text() if (repo / "rigseal.lock").exists() else True
