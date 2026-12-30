@@ -35,14 +35,14 @@ The check before an MCP call reads config files only, so it takes a fraction of 
 {
   "hooks": {
     "SessionStart": [{ "matcher": "startup|resume", "hooks": [{ "type": "command", "command": "rigseal hook claude-code", "timeout": 30 }] }],
-    "PreToolUse": [{ "matcher": "mcp__.*", "hooks": [{ "type": "command", "command": "rigseal hook claude-code", "timeout": 30, "onFailure": "block" }] }],
+    "PreToolUse": [{ "matcher": "mcp__.*|.*McpResource.*", "hooks": [{ "type": "command", "command": "rigseal hook claude-code", "timeout": 30, "onFailure": "block" }] }],
     "ConfigChange": [{ "matcher": "user_settings|project_settings|local_settings|skills", "hooks": [{ "type": "command", "command": "rigseal hook claude-code", "timeout": 30 }] }]
   }
 }
 ```
 
 - `SessionStart`: shows you the drift and tells the agent to treat changed items as untrusted. It can't block.
-- `PreToolUse`: denies calls to a drifted MCP server. `.mcp.json` and `~/.claude.json` have no config-change event, so this is the gate. `onFailure: "block"` makes Claude Code deny the call when the hook crashes, times out or can't start. It needs Claude Code 2.1.295 or later; older versions let the call through. `rigseal setup` adds it to hooks installed before.
+- `PreToolUse`: denies calls to a drifted MCP server, and Claude's own tools that list or read its resources. What you fetch from a server yourself, with `@server:resource` or one of its prompts as a slash command, is not checked. `.mcp.json` and `~/.claude.json` have no config-change event, so this is the gate. `onFailure: "block"` makes Claude Code deny the call when the hook crashes, times out or can't start. It needs Claude Code 2.1.295 or later; older versions let the call through. `rigseal setup` adds it to hooks installed before.
 - `ConfigChange`: keeps a drifted settings or skill file out of the running session. Claude Code shows no message when it blocks; run `rigseal diff`.
 
 Codex, in `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`):
@@ -51,7 +51,7 @@ Codex, in `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`):
 {
   "hooks": {
     "SessionStart": [{ "matcher": "startup|resume", "hooks": [{ "type": "command", "command": "rigseal hook codex", "timeout": 30 }] }],
-    "PreToolUse": [{ "matcher": "mcp__.*", "hooks": [{ "type": "command", "command": "rigseal hook codex", "timeout": 30, "onFailure": "block" }] }]
+    "PreToolUse": [{ "matcher": "mcp__.*|.*mcp_resource.*", "hooks": [{ "type": "command", "command": "rigseal hook codex", "timeout": 30, "onFailure": "block" }] }]
   }
 }
 ```

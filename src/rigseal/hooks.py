@@ -110,11 +110,14 @@ def claude_code(payload: dict, found: list[Change], paths: dict[str, str], note:
 
     if event == "PreToolUse":
         tool = str(payload.get("tool_name") or "")
-        if not tool.startswith("mcp__"):
+        resource = "McpResource" in tool and not tool.startswith("mcp__")
+        if not tool.startswith("mcp__") and not resource:
             return None, 0
         if broken:
             return _claude_deny(_unchecked_text(broken)), 0
         drifted = drifted_servers(found, "claude-code")
+        if resource:
+            return _resource(payload, drifted, note)
         info = payload.get("mcp_server")
         name = info.get("name") if isinstance(info, dict) else None
         # The name Claude Code sends comes first. The tool name is checked as well: a miss here must not open the gate.
@@ -124,6 +127,17 @@ def claude_code(payload: dict, found: list[Change], paths: dict[str, str], note:
         return _claude_deny(_deny_text(c, note)), 0
 
     return None, 0
+
+
+def _resource(payload: dict, drifted: dict[str, Change], note: str | None) -> Response:
+    """The agent's own tool that lists or reads what a server offers. Its input names the server, or none: then it asks all."""
+    args = payload.get("tool_input")
+    server = args.get("server") if isinstance(args, dict) else None
+    named = isinstance(server, str) and bool(server)
+    c = drifted.get(_norm(str(server))) if named else next(iter(drifted.values()), None)
+    if c is None:
+        return None, 0
+    return _claude_deny(_deny_text(c, note) + ("" if named else " This tool doesn't say which server it uses.")), 0
 
 
 def _claude_deny(reason: str) -> dict:
@@ -166,11 +180,14 @@ def codex(payload: dict, found: list[Change], paths: dict[str, str], note: str |
 
     if event == "PreToolUse":
         tool = str(payload.get("tool_name") or "")
-        if not tool.startswith("mcp__"):
+        resource = "mcp_resource" in tool and not tool.startswith("mcp__")
+        if not tool.startswith("mcp__") and not resource:
             return None, 0
         if broken:
             return _claude_deny(_unchecked_text(broken)), 0
         drifted = drifted_servers(found, "codex")
+        if resource:
+            return _resource(payload, drifted, note)
         if not drifted:
             return None, 0
         names = _codex_names(tool)
