@@ -19,6 +19,9 @@
 - Files git ignores inside a project's skill (`__pycache__`, `node_modules`) no longer count: CI and teammates don't have them.
 - The first `setup` lists the project's MCP servers before it asks.
 - Codex: "always allow" on one tool no longer blocks its server. It is still reported, as a settings change.
+- Claude Code: servers added with `claude mcp add` (scope local) are now checked in git worktrees and in packages of a monorepo too, and `CLAUDE_CONFIG_DIR` is followed. A changed server got through there. **Using `CLAUDE_CONFIG_DIR`? Run `rigseal setup` again with it set.**
+- In a container where the repo belongs to another user, git-ignored files no longer count. Without git, rigseal says that they do.
+- A deleted skill no longer comes back as "added" because its `__pycache__` stayed.
 - Fewer false alarms: a script's own `-c`/`-e` arguments, `cmd /c npx`, `irm ... | iex`, joined emoji, Persian text, local addresses, `uvx -p`, and every way to write `allowed-tools`.
 - Reads a repo's `.codex/rules/` and the file `context.fileName` names in `~/.gemini/`. They show up as new once.
 - An `approve` left open at its prompt no longer undoes one made in another terminal.

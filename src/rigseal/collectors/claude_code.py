@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from functools import partial
 from pathlib import Path
 
@@ -37,20 +38,25 @@ skill_dirs = partial(common.skill_dirs, AGENT)
 mcp_items = partial(common.mcp_items, AGENT)
 
 
+def claude_dir(home: Path) -> Path:
+    """CLAUDE_CONFIG_DIR is how people keep a second account."""
+    return Path(os.environ["CLAUDE_CONFIG_DIR"]) if os.environ.get("CLAUDE_CONFIG_DIR") else home / ".claude"
+
+
 def collect(home: Path, project: Path | None) -> list[Item]:
     items: list[Item] = []
-    claude_dir = home / ".claude"
+    user = claude_dir(home)
 
-    items += _settings(claude_dir / "settings.json", "user")
-    items += optional_file(claude_dir / "CLAUDE.md", "user", "instructions")
-    items += _user_mcp(home / ".claude.json", project)
-    items += skill_dirs(claude_dir / "skills", "user", skip=("synced",))
-    items += _synced_skills(claude_dir / "skills" / "synced")
-    items += files_matching(claude_dir / "commands", ".md", "command", "user")
-    items += files_matching(claude_dir / "agents", ".md", "agent", "user")
-    items += files_matching(claude_dir / "rules", ".md", "rule", "user")
-    items += _plugins(claude_dir / "plugins" / "installed_plugins.json")
-    items += _synced_plugins(claude_dir / "plugins" / "synced")
+    items += _settings(user / "settings.json", "user")
+    items += optional_file(user / "CLAUDE.md", "user", "instructions")
+    items += _user_mcp((user if os.environ.get("CLAUDE_CONFIG_DIR") else home) / ".claude.json", project)
+    items += skill_dirs(user / "skills", "user", skip=("synced",))
+    items += _synced_skills(user / "skills" / "synced")
+    items += files_matching(user / "commands", ".md", "command", "user")
+    items += files_matching(user / "agents", ".md", "agent", "user")
+    items += files_matching(user / "rules", ".md", "rule", "user")
+    items += _plugins(user / "plugins" / "installed_plugins.json")
+    items += _synced_plugins(user / "plugins" / "synced")
 
     if project is not None:
         pc = project / ".claude"
@@ -81,10 +87,29 @@ def _user_mcp(path: Path, project: Path | None) -> list[Item]:
         return []
     items = mcp_items(data.get("mcpServers"), "user", path)
     projects = data.get("projects")
-    proj = projects.get(str(project)) if project is not None and isinstance(projects, dict) else None
-    if isinstance(proj, dict):
-        items += mcp_items(proj.get("mcpServers"), "local", path)
-    return items
+    servers: dict = {}
+    if project is not None and isinstance(projects, dict):
+        for folder in _project_keys(project):
+            entry = projects.get(str(folder))
+            if isinstance(entry, dict) and isinstance(entry.get("mcpServers"), dict):
+                servers |= entry["mcpServers"]
+    return items + mcp_items(servers, "local", path)
+
+
+def _project_keys(project: Path) -> list[Path]:
+    """Where `claude mcp add` files a project's servers, the one Claude Code 2.1 uses last: the repo's main checkout (for a
+    bare repo its git folder), from every worktree and subfolder. Older entries sit under the folder itself."""
+    top = next((f for f in (project, *project.parents) if (f / ".git").exists()), project)
+    main = top
+    try:
+        if (link := top / ".git").is_file() and link.stat().st_size < 4096 and (text := link.read_text()).startswith("gitdir:"):
+            entry = (top / text.removeprefix("gitdir:").strip()).resolve()
+            if (common_dir := entry / "commondir").is_file() and common_dir.stat().st_size < 4096:
+                shared = (entry / common_dir.read_text().strip()).resolve()
+                main = shared.parent if shared.name == ".git" else shared
+    except (OSError, ValueError):
+        pass
+    return list(dict.fromkeys((project, top, main)))
 
 
 def _plugins(path: Path) -> list[Item]:

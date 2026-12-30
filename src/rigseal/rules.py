@@ -43,7 +43,7 @@ PLAIN = {
     "bun": re.compile(r"run"), "npx": re.compile(r"-y|--yes|-q|--quiet"),
 }  # fmt: skip
 PLAIN_SHELL = re.compile(r"-[lixuv]+|--login|--norc|--noprofile")
-CMD_OPERATORS = re.compile(r"[&|<>^\n\"]")
+CMD_OPERATORS = re.compile(r"[&|<>^\n]")
 
 
 def _base(cmd: object) -> str:
@@ -84,6 +84,8 @@ def _after_cmd(args: list[str]) -> list[str] | None:
     i = next((i for i, a in enumerate(args) if a.lower() not in ("/d", "/s", "/q")), len(args))
     rest = args[i + 1 :]
     if len(rest) == 1:
+        if '"' in rest[0]:  # splitting on spaces would cut a quoted value
+            return None
         rest = rest[0].split()
     if args[i : i + 1] not in (["/c"], ["/C"]) or not rest or any(CMD_OPERATORS.search(a) for a in rest):
         return None
@@ -91,7 +93,7 @@ def _after_cmd(args: list[str]) -> list[str] | None:
     if program.rstrip("0123456789.") in INTERPRETERS:
         return rest
     own, _ = _split_script("npx", rest[1:]) if program in RUNNERS else (rest[1:], "")  # `npx -c` runs a shell line, `npx pkg -c` doesn't
-    inline = any(_cluster(a, "c") or _cluster(a, "e") or a in ("-p", "/c") or a.startswith(("--call", "--eval", "--print")) for a in own)
+    inline = any(_cluster(a, "c") or _cluster(a, "e") or a == "/c" or a == "-p" and program not in RUNNERS or a.startswith(("--call", "--eval", "--print")) for a in own)
     return rest if program in {*RUNNERS, "pnpm", "uv"} and not inline else None
 
 

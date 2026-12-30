@@ -539,3 +539,16 @@ def test_a_comment_with_quotes_is_still_a_comment(value):
     from rigseal.capabilities import frontmatter
 
     assert frontmatter(f"---\nallowed-tools: {value}\n---\n")["allowed-tools"] == ["Read"]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["/c", "npx", "-y", "@smithery/cli@1.0.0", "run", "exa", "--config", '{"exaApiKey":"K"}'],
+        ["/c", "npx", "-y", "-p", "pkg@1.0.0", "bin"],
+        ["/c", "uvx", "-p", "3.12", "pkg==1.0"],
+    ],
+)
+def test_windows_runner_forms_from_public_configs(args):
+    item = mcp({"command": "cmd", "args": args})
+    assert r2_risky_stdio(item) == [] and r16_unpinned_runner(item) == []

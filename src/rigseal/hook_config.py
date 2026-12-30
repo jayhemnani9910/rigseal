@@ -13,6 +13,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from rigseal.collectors.claude_code import claude_dir
 from rigseal.collectors.gemini import gemini_dir
 from rigseal.collectors.vscode import copilot_dir, vscode_user_dir
 from rigseal.model import CollectError
@@ -63,7 +64,7 @@ def targets(home: Path) -> list[Target]:
 
 def _targets(home: Path) -> list[Target]:
     found = []
-    if (home / ".claude").is_dir():
+    if (claude := claude_dir(home)).is_dir():
         wanted = {
             "SessionStart": _claude("startup|resume"),
             # Without onFailure a hook that crashes, times out or can't start lets the call through (Claude Code 2.1.295+).
@@ -71,7 +72,7 @@ def _targets(home: Path) -> list[Target]:
             "ConfigChange": _claude("user_settings|project_settings|local_settings|skills"),
         }
         probes = {"SessionStart": ("startup", "resume"), "PreToolUse": MCP_CALLS, "ConfigChange": CONFIG_SOURCES}
-        found.append(Target("claude-code", home / ".claude" / "settings.json", CLAUDE_COMMAND, wanted, {}, probes))
+        found.append(Target("claude-code", claude / "settings.json", CLAUDE_COMMAND, wanted, {}, probes))
     codex_home = Path(os.environ["CODEX_HOME"]) if os.environ.get("CODEX_HOME") else home / ".codex"
     if codex_home.is_dir():
         # Same shape as Claude Code's, onFailure included.

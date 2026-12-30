@@ -793,3 +793,18 @@ def test_a_local_item_removed_elsewhere_during_the_prompt_stays_removed(env, mon
     meanwhile(monkeypatch, act)
     assert cli(home, project, "approve", "--no-sign").exit_code == 0
     assert pending(home, project) == {}
+
+
+def test_no_key_and_only_outdated_notes_says_who_can_write_them(env, tmp_path, key):
+    home, project = env
+    sign_as_author(tmp_path, key)
+    lock = project / "rigseal.lock"
+    doc = json.loads(lock.read_text())
+    doc["items"][DB]["details"]["command"] = "made-up"
+    lock.write_text(json.dumps(doc))
+    lock.with_name("rigseal.lock.sig").unlink()
+    subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-n", "rigseal", "-f", str(key), str(lock)], check=True, capture_output=True)
+    for _ in range(2):
+        r = cli(home, project, "approve", "-y", "--no-sign")
+        assert "someone who signs" in " ".join(r.output.split())
+        assert not denied(home, project) and pending(home, project) == {DB: "outdated"}
