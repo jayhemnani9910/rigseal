@@ -32,8 +32,10 @@ def fold(text: str) -> str:
 
 
 def mixed_word(text: str) -> bool:
-    """A run of letters that holds both a Latin and a Cyrillic one. Each run is read once, however long it is."""
-    return any(LATIN.search(w) and CYRILLIC.search(w) for w in LETTER_RUN.findall(text) if not w.isascii())
+    """A run of letters that holds both a Latin and a Cyrillic one, and could pass for Latin: a Cyrillic letter that
+    looks like none is how Russian writes about an API or a PR. Each run is read once, however long it is."""
+    mixed = (w for w in LETTER_RUN.findall(text) if not w.isascii() and LATIN.search(w) and CYRILLIC.search(w))
+    return any(not any(c.isalpha() for c in CYRILLIC.findall(w.translate(HOMOGLYPHS))) for w in mixed)
 
 
 def followed_by(first: str, then: str, between: str = r"[^\n]") -> str:

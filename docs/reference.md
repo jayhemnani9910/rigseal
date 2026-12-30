@@ -132,7 +132,7 @@ In a sparse checkout, rigseal can't tell a deleted file from one that is only no
 | R10 | high | reverse shell patterns (`/dev/tcp`, `nc -e`, `bash -i >&`, socket + `dup2`/`pty.spawn`) |
 | R11 | high | code that touches keys, wallets or browser data and makes a network call |
 | R12 | high/medium | a link that leaves the project (high); a skill, command or agent that ships a hidden folder, a binary or an archive, or a folder too big to hash fully (medium) |
-| R13 | high | words mixing Latin and Cyrillic letters (look-alike spoofing) |
+| R13 | high | words mixing Latin letters with Cyrillic ones that look the same (look-alike spoofing) |
 | R14 | high/medium | decodes code and runs it (high); pipes a download into a shell, `\| iex` included (medium, common in install docs) |
 | R15 | high | hidden characters: Unicode tags anywhere; bidi and zero-width in instruction files and MCP config, except joiners inside emoji and Arabic or Indic words |
 | R16 | medium | `npx`/`uvx`/`bunx`/`pnpm dlx` package without a pinned version |

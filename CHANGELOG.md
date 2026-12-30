@@ -32,6 +32,7 @@
 - Copilot CLI: each installed plugin is an item of its own, not one per marketplace. They show up as new once, and the marketplaces as removed.
 - Servers in a project's `.mcp.json` without the `mcpServers` wrapper, which VS Code accepts, are checked. So are those of Codex plugins with only Cursor's manifest. Picking a model in Devin, or an advisor model in Claude Code, is no drift.
 - Claude Code: a plugin update that changes none of its files is no drift.
+- R13 leaves Russian words with a Latin part alone, unless every Cyrillic letter in them looks like a Latin one.
 - `watch` goes on when one agent's config is broken, and no longer calls a change approved when the machine lock is gone. `approve` warns before it asks, not after, when other projects' approvals would be lost.
 - `scan` says so when the folder holds nothing an agent loads. A tunnel address (ngrok) in a tutorial is no longer HIGH.
 - A running Claude Code no longer makes its installed plugins look changed.
