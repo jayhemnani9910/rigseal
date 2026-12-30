@@ -734,16 +734,16 @@ def test_removing_the_last_local_item_in_a_worktree_drops_nothing_else(env, tmp_
 
 def test_approving_all_in_a_worktree_records_its_unchanged_local_items(env, tmp_path):
     home, project = env
-    write(project / ".gitignore", ".claude/settings.local.json\n")
-    write(project / ".claude/settings.local.json", json.dumps({"env": {"A": "b"}}))
+    write(project / ".gitignore", "CLAUDE.local.md\n")
+    write(project / "CLAUDE.local.md", "x")
     cli(home, project, "approve", "-y", "--no-sign")
     for args in (["init", "-q"], ["add", "."], ["-c", "user.name=x", "commit", "-qm", "x"], ["worktree", "add", "-q", str(tmp_path / "w")]):
         subprocess.run(["git", "-C", str(project), *args], check=True)
     tree = tmp_path / "w"
-    write(tree / ".claude/settings.local.json", json.dumps({"env": {"A": "b"}}))
+    write(tree / "CLAUDE.local.md", "x")
     servers(tree, db="db-mcp2")
     cli(home, tree, "approve", "-y", "--no-sign")
-    (tree / ".claude/settings.local.json").unlink()
+    (tree / "CLAUDE.local.md").unlink()
     assert list(pending(home, tree).values()) == ["removed"]
 
 

@@ -64,7 +64,7 @@ def collect(home: Path, project: Path | None) -> list[Item]:
     if project is not None:
         pc = project / ".claude"
         items += _settings(pc / "settings.json", "project")
-        items += _settings(pc / "settings.local.json", "local")
+        items += _local_settings(project)
         mcp_json = project / ".mcp.json"
         items += mcp_items((read_json(mcp_json) or {}).get("mcpServers"), "project", mcp_json)
         items += skill_dirs(pc / "skills", "project", within=project)
@@ -83,6 +83,12 @@ def _settings(path: Path, scope: str) -> list[Item]:
     if data is None:
         return []
     return [common.settings_item(AGENT, path, data, scope, RISKY_SETTINGS_KEYS, COSMETIC_KEYS)]
+
+
+def _local_settings(project: Path) -> list[Item]:
+    """The main checkout's local settings hold in its worktrees and subfolders too, next to the folder's own."""
+    main, own = (_settings(folder / ".claude" / "settings.local.json", "local") for folder in (_project_keys(project)[-1], project))
+    return main if [i.sha256 for i in main] == [i.sha256 for i in own] else main + own
 
 
 def _user_mcp(path: Path, project: Path | None) -> list[Item]:
