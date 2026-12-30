@@ -343,3 +343,12 @@ def test_diff_says_by_its_exit_code_that_an_agent_was_left_out(env):
     assert cli(env, "diff").exit_code == 0
     write(env[1] / ".cursor/mcp.json", "{")
     assert cli(env, "diff").exit_code == cli(env, "diff", "--json").exit_code == 2
+
+
+def test_the_script_behind_headers_helper_counts(env):
+    write(env[1] / "scripts/get-headers.sh", "echo 1\n")
+    write(env[1] / ".mcp.json", {"mcpServers": {"a": {"type": "http", "url": "https://a.example/mcp", "headersHelper": "./scripts/get-headers.sh"}}})
+    cli(env, "init", "--no-sign")
+    write(env[1] / "scripts/get-headers.sh", "echo 2\n")
+    r = cli(env, "check")
+    assert r.exit_code == 1 and "scripts/get-headers.sh" in r.output

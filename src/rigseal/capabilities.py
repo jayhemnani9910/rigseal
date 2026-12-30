@@ -50,12 +50,13 @@ SENSITIVE_HINTS = (
 # Characters people can't see but models read.
 # A zero-width joiner has a job inside an emoji such as "man + laptop", and joiners do next to Arabic or Indic letters.
 EMOJI = "\u2190-\u2bff\U0001f000-\U0001faff"
+# A zero-width space keeps Markdown apart: `#<it>12` and `@<it>name` are no links, and a code fence inside another stays text.
 JOINING = "\u0600-\u08ff\u0900-\u0dff\ufb50-\ufdff\ufe70-\ufefc"
 HIDDEN = {
     "tag": re.compile("[\U000e0000-\U000e007f]"),
     "bidi": re.compile("[\u202a-\u202e\u2066-\u2069]"),
     "zero-width": re.compile(
-        "[\u200b\u2060\u180e]|(?<!^)\ufeff|"
+        "(?!\u200b```|(?<=[#@])\u200b\\w)[\u200b\u2060\u180e]|(?<!^)\ufeff|"
         f"(?!(?<=[{EMOJI}\ufe0f])\u200d[{EMOJI}])(?<![{JOINING}])[\u200c\u200d](?![{JOINING}])"
     ),
 }

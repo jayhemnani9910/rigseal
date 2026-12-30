@@ -144,12 +144,12 @@ def _package(command: str, args: object) -> str | None:
     runner = Path(command).name.lower().removesuffix(".cmd")
     if runner not in RUNNERS or not isinstance(args, list):
         return None
-    rest, python = [str(a) for a in args], ("-p", "--python") if runner == "uvx" else ()
+    rest, valued = [str(a) for a in args], ("-p", "--python") if runner == "uvx" else ("--prefix",)
     flags, listed = ("-p", "--package"), False
-    known, i = ("-y", "--yes", "-q", "--quiet", "--from", *flags, *python), 0
+    known, i = ("-y", "--yes", "-q", "--quiet", "--from", *flags, *valued), 0
     while i < len(rest) and rest[i] in known:
-        listed = rest[i] in flags and rest[i] not in python  # then more can follow; after a bare name, flags are the server's own
-        i += 2 if rest[i] in python else 1
+        listed = rest[i] in flags and rest[i] not in valued  # then more can follow; after a bare name, flags are the server's own
+        i += 2 if rest[i] in valued else 1
     rest = rest[i:]
     return rest[0] if rest and PACKAGE.fullmatch(rest[0]) and not (listed and rest[1:2] and rest[1] in flags) else None
 

@@ -98,7 +98,7 @@ def _commands(item: Item, root: Path, home: Path, project: Path | None) -> Itera
     """The strings of every command in the item, and the folder they are relative to."""
     raw = item.raw if isinstance(item.raw, dict) else {}
     if item.kind == "mcp":
-        commands = [(list(_strings({k: raw.get(k) for k in ("command", "args")}, True)), _start(raw, (root, False), home, project))]
+        commands = [(list(_strings({k: raw.get(k) for k in ("command", "args", "headersHelper")}, True)), _start(raw, (root, False), home, project))]
     else:
         base = (Path(item.path).parent if item.scope == "user" else root), False
         # Devin's own hook file is the hooks object itself.
