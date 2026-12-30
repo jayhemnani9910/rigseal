@@ -51,23 +51,22 @@ def collect(home: Path, project: Path | None) -> list[Item]:
     items: list[Item] = []
     user = gemini_dir(home)
     context = {"GEMINI.md"}
+    mine = set(context)  # without the project's names: they must not change what your own lock holds
 
     for path in _system_files():
-        context |= _settings(path, "system", items)
-    context |= _settings(user / "settings.json", "user", items)
-    mine = sorted(context)  # without the project's names: they must not change what your own lock holds
+        mine |= _settings(path, "system", items)
+    mine |= _settings(user / "settings.json", "user", items)
     items += _folders(user, "user")
     items += common.files_matching(AGENT, user / "policies", ".toml", "rule", "user")
-    for name in mine:
-        items += common.optional_file(AGENT, user / name, "user", "instructions")
+    for name in sorted(mine):
+        items += common.optional_file(AGENT, user / name, "user", "instructions", name=name)
     items += _extensions(user / "extensions")
 
     if project is not None:
         root = project / ".gemini"
         context |= _settings(root / "settings.json", "project", items)
         items += _folders(root, "project", within=project)
-        for name in sorted(context):
-            items += common.optional_file(AGENT, project / name, "project", "instructions", within=project)
+        items += common.named_files(AGENT, project, context, mine)
     return items
 
 
@@ -92,8 +91,7 @@ def _settings(path: Path, scope: str, items: list[Item]) -> set[str]:
         servers["mcp"] = {"command": mcp["serverCommand"]}
     items += common.mcp_items(AGENT, servers, scope, path)
     names = context.get("fileName") if isinstance(context, dict) else None
-    names = names if isinstance(names, list) else [names]
-    return {n for n in names if isinstance(n, str) and n not in ("", ".", "..") and Path(n).name == n}
+    return common.file_names(names if isinstance(names, list) else [names])
 
 
 def _extensions(root: Path) -> list[Item]:

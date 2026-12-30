@@ -35,8 +35,9 @@ def collect(home: Path, project: Path | None) -> list[Item]:
     items: list[Item] = []
 
     config = _config(codex_home / "config.toml", "user", items)
+    mine = _named(config, codex_home, "user", items)
     for profile in (p for p in common.children(codex_home) if p.name.endswith(".config.toml")) if codex_home.is_dir() else []:
-        _config(profile, "user", items)  # `codex --profile <name>` puts <name>.config.toml on top
+        mine |= _named(_config(profile, "user", items), codex_home, "user", items)  # `codex --profile <name>` puts <name>.config.toml on top
     items += _hooks(codex_home / "hooks.json", "user")
     items += skill_dirs(codex_home / "skills", "user", skip=(".system",))
     items += skill_dirs(codex_home / "skills" / ".system", "system")
@@ -46,7 +47,8 @@ def collect(home: Path, project: Path | None) -> list[Item]:
     items += optional_file(codex_home / "AGENTS.md", "user", "instructions")
 
     if project is not None:
-        _config(project / ".codex" / "config.toml", "project", items)
+        shared = _config(project / ".codex" / "config.toml", "project", items)
+        items += common.named_files(AGENT, project, _named(shared, project / ".codex", "project", items, project), mine)
         items += _hooks(project / ".codex" / "hooks.json", "project", within=project)
         items += skill_dirs(project / ".codex" / "skills", "project", within=project)
         items += common.files_matching(AGENT, project / ".codex" / "rules", ".rules", "rule", "project", within=project)
@@ -65,6 +67,15 @@ def _config(path: Path, scope: str, items: list[Item]) -> dict | None:
     items.append(common.settings_item(AGENT, path, shown, scope, RISKY_CONFIG_KEYS, COSMETIC_KEYS))
     items += common.mcp_items(AGENT, _servers(data.get("mcp_servers")) if scope == "user" else data.get("mcp_servers"), scope, path)
     return data
+
+
+def _named(config: dict | None, folder: Path, scope: str, items: list[Item], within: Path | None = None) -> set[str]:
+    """Add the file that replaces Codex's own instructions, and return the names it reads next to AGENTS.md."""
+    base = (config or {}).get("model_instructions_file")
+    if isinstance(base, str) and base:
+        path = folder / base
+        items += optional_file(path, scope, "instructions", within=within, name=base if within else path.name)
+    return common.file_names((config or {}).get("project_doc_fallback_filenames"))
 
 
 def _servers(servers: object) -> object:

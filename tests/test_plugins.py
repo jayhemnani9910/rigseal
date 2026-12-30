@@ -343,3 +343,9 @@ def test_a_plugin_git_ignores_as_a_whole_still_counts(own_repo, rule):
     assert cli(own_repo, "check").exit_code == 0
     write(repo / "dist/skills/s/SKILL.md", "y")
     assert cli(own_repo, "check").exit_code == 1
+
+
+def test_a_worktree_inside_a_plugins_own_repo_does_not_count(own_repo):
+    cli(own_repo, "init", "--no-sign")
+    write(own_repo[1] / ".claude/worktrees/w1/README.md", "x")
+    assert cli(own_repo, "check").exit_code == 0

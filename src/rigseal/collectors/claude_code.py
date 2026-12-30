@@ -7,7 +7,7 @@ from functools import partial
 from pathlib import Path
 
 from rigseal.collectors import common
-from rigseal.collectors.gitignore import ignored_in
+from rigseal.collectors.gitignore import ignored_in, tracked
 from rigseal.model import Item, hashing, tree_digest
 from rigseal.readers import read_json
 
@@ -25,6 +25,11 @@ RISKY_SETTINGS_KEYS = (
     "extraKnownMarketplaces",
     "enabledPlugins",
     "statusLine",
+    "subagentStatusLine",
+    "fileSuggestion",
+    "awsAuthRefresh",
+    "gcpAuthRefresh",
+    "otelHeadersHelper",
 )
 
 # How Claude Code looks and thinks, changed all day from its menus. `outputStyle` and `language` are not here: they reach the prompt.
@@ -58,6 +63,8 @@ def collect(home: Path, project: Path | None) -> list[Item]:
     items += files_matching(user / "commands", ".md", "command", "user")
     items += files_matching(user / "agents", ".md", "agent", "user")
     items += files_matching(user / "rules", ".md", "rule", "user")
+    items += files_matching(user / "workflows", ".js", "workflow", "user")
+    items += optional_file(user / "loop.md", "user", "instructions")
     items += _plugins(user / "plugins")
     items += _synced_plugins(user / "plugins" / "synced")
 
@@ -69,12 +76,15 @@ def collect(home: Path, project: Path | None) -> list[Item]:
         items += mcp_items((read_json(mcp_json) or {}).get("mcpServers"), "project", mcp_json)
         items += skill_dirs(pc / "skills", "project", within=project)
         items += _skill_plugins(pc / "skills", "project", within=project)
+        items += _package_skills(project)
         items += files_matching(pc / "commands", ".md", "command", "project", within=project)
         items += files_matching(pc / "agents", ".md", "agent", "project", within=project)
         items += files_matching(pc / "rules", ".md", "rule", "project", within=project)
+        items += files_matching(pc / "workflows", ".js", "workflow", "project", within=project)
         for name, scope in (("CLAUDE.md", "project"), ("CLAUDE.local.md", "local"), ("AGENTS.md", "project")):
             items += optional_file(project / name, scope, "instructions", within=project)
-        items += optional_file(pc / "CLAUDE.md", "project", "instructions", within=project, name=".claude/CLAUDE.md")
+        for name in ("CLAUDE.md", "AGENTS.md", "loop.md"):
+            items += optional_file(pc / name, "project", "instructions", within=project, name=f".claude/{name}")
     return items
 
 
@@ -125,8 +135,8 @@ def _project_keys(project: Path) -> list[Path]:
 # What a marketplace entry says about a plugin without changing what it does.
 ENTRY_INFO = ("name", "source", "description", "version", "author", "category", "tags", "keywords", "homepage", "repository", "license", "strict", "relativeSource", "displayName")
 
-# Written by rigseal into a plugin's own repo, after hashing it.
-OWN_FILES = frozenset({"/rigseal.lock", "/rigseal.lock.sig"})
+# In a plugin's own repo, but no part of the plugin: what rigseal writes after hashing it, and Claude Code's worktrees.
+OWN_FILES = frozenset({"/rigseal.lock", "/rigseal.lock.sig", "/.claude/worktrees"})
 
 
 def _plugins(root: Path) -> list[Item]:
@@ -190,6 +200,18 @@ def _source(root: Path, name: str) -> tuple[str, tuple[Path, object]] | None:
     if not isinstance(at, str) or Path(at).is_absolute() or ".." in Path(at).parts or not (Path(base) / at).is_dir():
         return None
     return str((Path(base) / at).resolve()), (listing, entry)
+
+
+def _package_skills(project: Path) -> list[Item]:
+    """Skills in the packages of a monorepo: a session started at the top loads them once Claude works on files there."""
+    items = []
+    for path in sorted(tracked(project, ":(glob)*/**/.claude/skills/*/SKILL.md")) if hashing() else []:
+        folder = (project / path).parent
+        if (project / path).is_file():
+            item = common.skill_item(AGENT, folder, "project", within=project)
+            item.name = f"{folder.parents[2].relative_to(project).as_posix()}/{folder.name}"
+            items.append(item)
+    return items
 
 
 def _skill_plugins(root: Path, scope: str, within: Path | None = None) -> list[Item]:

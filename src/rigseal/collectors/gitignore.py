@@ -7,7 +7,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from rigseal.model import Item, hash_tree, tree_digest
+from rigseal.model import FileHash, Item, hash_bytes, hash_file, hash_tree, tree_digest
 
 
 def ignored(project: Path, groups: list[tuple[Path, list[str]]]) -> set[str]:
@@ -26,6 +26,36 @@ def ignored_in(folder: Path) -> frozenset[str]:
     """What git ignores inside a folder, in the form `hash_tree` skips: `/path` from that folder."""
     found = _git(folder, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]) or set()
     return frozenset("/" + p.rstrip("/") for p in found)
+
+
+def tracked(project: Path, pattern: str) -> set[str]:
+    """Files git knows or would add, relative to the project. Without git, none."""
+    return _git(project, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", pattern]) or set()
+
+
+def follow_links(item: Item, within: Path | None) -> None:
+    """A link inside a skill counts with what it points at, not only by its target's name. Only one level deep, and in a
+    project (`within`) only when it stays inside. A target in the skill's own folder is hashed there already."""
+    root, changed = os.path.realpath(item.path), False
+    for f in item.files:
+        path = Path(item.path, f.path)
+        if not path.is_symlink():
+            continue
+        real = Path(os.path.realpath(path))
+        if real.is_relative_to(root) or (within and not real.is_relative_to(os.path.realpath(within))):
+            continue
+        if real.is_dir():
+            tree = hash_tree(real, ignored_in(real) if within else frozenset())
+            content = tree.sha256
+            if tree.truncated:
+                item.details["truncated"] = True
+        elif real.is_file():
+            content = hash_file(real)
+        else:
+            continue
+        f.sha256, changed = hash_bytes(f"{f.sha256} {content}".encode()), True
+    if changed:
+        item.sha256 = tree_digest(item.files)
 
 
 def _ask_git(folder: Path, paths: list[str]) -> set[str] | None:
@@ -55,7 +85,8 @@ def drop_ignored(items: list[Item], project: Path) -> None:
         if item.scope == "project" and item.details.get("truncated"):  # don't let ignored files use up the limit
             tree = hash_tree(Path(item.path), ignored_in(Path(item.path)))  # nothing to skip: the same scan again, from memory
             if any(not f.path.endswith(".git/*") for f in tree.files):
-                item.files, item.sha256 = tree.files, tree.sha256
+                item.files, item.sha256 = [FileHash(f.path, f.sha256) for f in tree.files], tree.sha256
+                follow_links(item, project)
                 if not tree.truncated:
                     del item.details["truncated"]
         if item.scope == "project" and item.files and os.path.isdir(item.path):
