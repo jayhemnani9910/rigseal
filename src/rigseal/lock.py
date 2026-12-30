@@ -294,11 +294,11 @@ def from_0_2_0(locked: dict[str, dict], current: dict[str, dict], whole: Callabl
     out = dict(locked)
     for key, old in locked.items():
         new, files = current.get(key), old.get("files") or {}
-        if new is None or files.keys() & new["files"].keys():
+        if new is None or files.keys() & new["files"].keys() or new["details"].get("outside_project"):  # a link out is never read
             continue
         if old.get("kind") == "settings" and list(files) == [old.get("name")] and files[old["name"]] == whole(key):
             out[key] = {**old, "sha256": new["sha256"]}
-        elif old.get("kind") == "plugin" and old.get("agent") == "codex":
+        elif old.get("kind") == "plugin" and old.get("agent") == "codex" and "version" not in (old.get("details") or {}):
             inside = {name: sha for name, sha in files.items() if "/" in name or not name.startswith(".")}
             bare = {name.partition("/")[2]: sha for name, sha in inside.items()}
             if len({name.partition("/")[0] for name in inside}) == 1 and bare.keys() & new["files"].keys():

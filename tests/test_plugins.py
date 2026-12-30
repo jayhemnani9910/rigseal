@@ -457,3 +457,13 @@ def test_the_version_counts_for_a_codex_plugin_too_big_to_read_whole(env, monkey
     (cache / "1.0").rename(cache / "1.1")
     write(cache / "1.1/d", "changed")
     assert cli(env, "check").exit_code == 1
+
+
+def test_a_codex_plugin_that_moves_a_folder_up_is_a_change(env):
+    cache = env[0] / ".codex/plugins/cache/mk/p"
+    write(cache / "1.0/.mcp.json", servers(db="node"))
+    write(cache / "1.0/pkg/skills/s/SKILL.md", "x")
+    cli(env, "init", "--no-sign")
+    shutil.rmtree(cache / "1.0")
+    write(cache / "1.1/skills/s/SKILL.md", "x")
+    assert "codex/plugin/plugin/p@mk" in cli(env, "check").output

@@ -2,6 +2,9 @@
 
 import hashlib
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -184,3 +187,21 @@ def test_the_commit_counts_for_a_plugin_too_big_to_read_whole(env, monkeypatch):
     write(folder / "d", "changed")
     installed("bbb")
     assert cli(env, "check").exit_code == 1
+
+
+@pytest.mark.parametrize("target", ["fifo", "missing", "folder"])
+def test_an_old_looking_entry_never_makes_rigseal_read_a_link_out_of_the_project(env, tmp_path, target):
+    """The repo writes both the link and the lock entry. Reading /dev/zero would hang the MCP gate."""
+    if target == "fifo":
+        os.mkfifo(tmp_path / target)
+    elif target == "folder":
+        (tmp_path / target).mkdir()
+    write(env[1] / ".mcp.json", {"mcpServers": {"x": {"command": "x"}}})
+    (env[1] / ".codex").mkdir()
+    (env[1] / ".codex/hooks.json").symlink_to(tmp_path / target)
+    entry = {"agent": "codex", "scope": "project", "kind": "settings", "name": "hooks.json", "path": ".codex/hooks.json", "sha256": "0", "files": {"hooks.json": "0"}, "details": {}}
+    write(env[1] / "rigseal.lock", {"lockfileVersion": 0, "generator": "rigseal 0.2.0", "items": {"codex/project/settings/hooks.json": entry}})
+    code = "import sys; from rigseal.main import main; main()"
+    cmd = [sys.executable, "-c", code, "check", "--repo", "--home", str(env[0]), "-p", str(env[1])]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+    assert r.returncode == 1 and "codex/project/settings/hooks.json" in r.stdout and "claude-code/project/mcp/x" in r.stdout, r.stdout + r.stderr
