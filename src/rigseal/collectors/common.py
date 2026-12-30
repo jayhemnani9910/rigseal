@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from urllib.parse import urlparse
 
-from rigseal.collectors.gitignore import ignored, is_ignored
+from rigseal.collectors.gitignore import ignored, is_ignored, tracked
 from rigseal.model import CollectError, FileHash, Item, Tree, hash_bytes, hash_file, hash_json, hash_tree, hashing, tree_digest
 from rigseal.readers import read_json
 
@@ -256,6 +256,22 @@ def skill_dirs(agent: str, root: Path, scope: str, skip: tuple[str, ...] = (), k
         for d in children(root)
         if d.name not in skip and (escapes(d, within) or (d.is_dir() and not (within and hashing() and _deleted(d, within))))
     ]
+
+
+def package_skills(project: Path, folder: str, collect: Callable[[Path], list[Item]]) -> list[Item]:
+    """Skills in the packages of a monorepo (`packages/api/.claude/skills`): a session started at the top loads them once
+    the agent works on files there. `collect` reads one skills folder."""
+    if not hashing():
+        return []
+    # git lists a link, not what is behind it: the folder itself or one above it can be the link.
+    found = tracked(project, f":(glob)*/**/{folder}/skills/**", f":(glob)*/**/{folder}/skills", f":(glob)*/**/{folder}")
+    packages = {(p + "/").split(f"/{folder}/", 1)[0] for p in found if not p.startswith(f"{folder}/")}
+    items = []
+    for package in sorted(packages):
+        for item in collect(project / package / folder / "skills"):
+            item.name = f"{package}/{item.name}"
+            items.append(item)
+    return items
 
 
 def servers_in(path: Path) -> dict:

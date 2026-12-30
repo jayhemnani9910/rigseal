@@ -26,6 +26,7 @@ def collect(home: Path, project: Path | None) -> list[Item]:
         items += common.files_matching(AGENT, root / "rules", ".mdc", "rule", scope, within=within)
 
     if project is not None:
+        items += common.package_skills(project, ".cursor", lambda root: common.skill_dirs(AGENT, root, "project", within=project))
         items += common.optional_file(AGENT, project / ".cursorrules", "project", "rule", within=project)
     return items
 
