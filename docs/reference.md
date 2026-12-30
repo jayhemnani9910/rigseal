@@ -103,6 +103,22 @@ It denies with exit code 2, which both understand. Copilot names a tool `<server
 
 Adding these by hand changes your settings, so approve once afterwards.
 
+## Options
+
+| Command | Options |
+|---|---|
+| all but `hook` | `-p`, `--project <dir>`: the project to look at (default: the repo you are in) |
+| `status` | `--all` lists every item, `--json` |
+| `scan` | `--fail-on high\|medium\|low`, `--all` (low findings too), `--json`, `--sarif` |
+| `diff` | `--repo` (only `rigseal.lock`), `--files` (every file of a changed plugin), `--json` |
+| `check` | `--repo`, `--require-signature`, `--allowed-signers <file>`, `--json`, `--sarif` |
+| `approve` | `--key <SSH key>`, `--no-sign`, `--allow-unsigned`, `-y`, `--yes` |
+| `init` | `--force` (replaces existing locks), `--key`, `--no-sign`, `--allow-unsigned` |
+| `setup` | `--key`, `--no-sign`, `-y`, `--yes`, `--remove` |
+| `watch` | `--interval` and `--rescan`, in seconds |
+
+In a sparse checkout, rigseal can't tell a deleted item from one that is only not on your disk. It says how many entries of `rigseal.lock` are missing, and keeps them. CI has the whole repo and sees the difference.
+
 ## Rules
 
 | Rule | Severity | Flags |
@@ -115,7 +131,7 @@ Adding these by hand changes your settings, so approve once afterwards.
 | R9 | medium | a password-protected archive with the password in the text |
 | R10 | high | reverse shell patterns (`/dev/tcp`, `nc -e`, `bash -i >&`, socket + `dup2`/`pty.spawn`) |
 | R11 | high | code that touches keys, wallets or browser data and makes a network call |
-| R12 | medium | a skill, command or agent that ships a hidden folder, a binary or an archive |
+| R12 | high/medium | a link that leaves the project (high); a skill, command or agent that ships a hidden folder, a binary or an archive, or a folder too big to hash fully (medium) |
 | R13 | high | words mixing Latin and Cyrillic letters (look-alike spoofing) |
 | R14 | high/medium | decodes code and runs it (high); pipes a download into a shell, `\| iex` included (medium, common in install docs) |
 | R15 | high | hidden characters: Unicode tags anywhere; bidi and zero-width in instruction files and MCP config, except joiners inside emoji and Arabic or Indic words |
@@ -130,7 +146,7 @@ Per-file results are cached in `~/.cache/rigseal/` by file hash, so only new or 
 
 `rigseal.lock` holds project-level items and is meant to be committed. The machine lock holds your user-level setup and stays on your laptop. In a fresh clone with no `rigseal.lock`, every project MCP server, skill and hook shows up as new. With one, they show up as not approved on this machine until you run `rigseal approve` there once. The same goes for entries a pull adds or changes later, signed or not.
 
-<a id="signing"></a>**Signing.** `init` and `approve` sign each lock with `ssh-keygen -Y sign` using `--key`, `$RIGSEAL_SIGNING_KEY`, or git's SSH `user.signingkey` when it names a key file (a key written into the config itself, as 1Password does, is not used: save its public half to a file and pass `--key <file>.pub`, and ssh-agent signs). `check` verifies against `.rigseal/allowed_signers` in the repo (or `~/.rigseal/allowed_signers` for the machine lock). The repo can edit its own list, so with `--allowed-signers` or `$RIGSEAL_ALLOWED_SIGNERS` the repo lock must pass that list too. `--require-signature` needs a list from outside the repo: one of those, or `~/.rigseal/allowed_signers`. Without `--require-signature`, a signer who isn't in your `~/.rigseal/allowed_signers` is no error: you approve the lock once on your machine, as you would an unsigned one. The GitHub Action uses the base branch's list on a PR. `approve --key` without item names also signs locks that have no signature yet; approving single items or running `setup` leaves an unchanged repo lock unsigned, since a signature covers the whole file. The first signed `setup`, `init` or `approve` adds your own key to `~/.rigseal/allowed_signers` if that file doesn't exist. After signing, rigseal checks the result and warns if it would not pass, for example after you change your key or git email.
+<a id="signing"></a>**Signing.** `init` and `approve` sign each lock with `ssh-keygen -Y sign` using `--key`, `$RIGSEAL_SIGNING_KEY`, or git's SSH `user.signingkey` when it names a key file (a key written into the config itself, as 1Password does, is not used: save its public half to a file and pass `--key <file>.pub`, and ssh-agent signs). `check` verifies against `.rigseal/allowed_signers` in the repo (or `~/.rigseal/allowed_signers` for the machine lock). The repo can edit its own list, so with `--allowed-signers` or `$RIGSEAL_ALLOWED_SIGNERS` the repo lock must pass that list too. `--require-signature` needs a list from outside the repo: one of those, `~/.rigseal/allowed_signers`, or git's `gpg.ssh.allowedSignersFile`. Without `--require-signature`, a signer who isn't in your `~/.rigseal/allowed_signers` is no error: you approve the lock once on your machine, as you would an unsigned one. The GitHub Action uses the base branch's list on a PR. `approve --key` without item names also signs locks that have no signature yet; approving single items or running `setup` leaves an unchanged repo lock unsigned, since a signature covers the whole file. The first signed `setup`, `init` or `approve` adds your own key to `~/.rigseal/allowed_signers` if that file doesn't exist. After signing, rigseal checks the result and warns if it would not pass, for example after you change your key or git email.
 
 With Windows and Linux on one team, git can check out the same file with different line endings, and then the hashes differ. Put `* text=auto eol=lf` in `.gitattributes`.
 
@@ -142,9 +158,9 @@ you@example.com namespaces="rigseal" ssh-ed25519 AAAA...
 
 Format details: [lockfile.md](lockfile.md).
 
-rigseal only reads files. It never runs MCP servers, and it never prints secret values: env vars, args and headers are hashed, and only their key names are shown. Of a command it keeps the program name, and of a URL the host, without any `user:password@` part. Names that come from a config or a repo are printed with control and invisible characters escaped.
+rigseal only reads files. It never runs MCP servers, and it never prints secret values: env vars, args and headers are hashed, and only their key names are shown. Of a command it keeps the program name (for npx/uvx the package and version too), and of a URL the host, without any `user:password@` part. Names that come from a config or a repo are printed with control and invisible characters escaped.
 
-`approve` and `init` need a person at a terminal (set `RIGSEAL_NONINTERACTIVE=1` in CI). Without a key, `approve` leaves a signed `rigseal.lock` as it is: your approval is kept on your machine, and rigseal lists what someone who signs still has to approve and commit. A signed lock can't be replaced by an unsigned one without `--allow-unsigned`, and once an `allowed_signers` file exists, `check` requires a valid signature. Read [threat-model.md](threat-model.md) for what this does and does not stop: the short version is that approvals are only as safe as a signing key the agent can't use.
+`approve`, `init` and `setup` (also `--remove`) need a person at a terminal (set `RIGSEAL_NONINTERACTIVE=1` in CI). Without a key, `approve` leaves a signed `rigseal.lock` as it is: your approval is kept on your machine, and rigseal lists what someone who signs still has to approve and commit. A signed lock can't be replaced by an unsigned one without `--allow-unsigned`, and once an `allowed_signers` file exists, `check` requires a valid signature. Read [threat-model.md](threat-model.md) for what this does and does not stop: the short version is that approvals are only as safe as a signing key the agent can't use.
 
 In a project, symlinks that leave the repo are recorded but not followed (R12). A `.git` folder inside a skill or plugin is noted, not hashed. Folders stop hashing at 20,000 files or 500 MB, and configs over 10 MB or that aren't regular files are refused.
 
@@ -152,11 +168,11 @@ In a project, symlinks that leave the repo are recorded but not followed (R12). 
 
 | Agent | Where |
 |---|---|
-| Claude Code | `~/.claude/` (or `$CLAUDE_CONFIG_DIR`, with `.claude.json` inside it): `settings.json`, `.claude/settings{,.local}.json` (the local one also from the repo's main checkout), `~/.claude.json` (user MCP, and the project's local ones, also when it is a worktree or a package of the repo), `.mcp.json`, `skills/*/` (in a git repo also those in packages below the top), `commands/**/*.md`, `agents/**/*.md`, `rules/**/*.md`, `workflows/**/*.js`, `loop.md`, `~/.claude/plugins/installed_plugins.json` + install folders (for a marketplace on your own machine, the folder it lists, which Claude Code runs from; there, files git ignores don't count), what the marketplace entry declares, plugins in skill folders, synced plugins and skills (`plugins/synced/`, `skills/synced/`), MCP servers that plugins ship (`.mcp.json` at the plugin root, then `plugin.json` `mcpServers` as a path, a map or a list), `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, also in `.claude/` |
+| Claude Code | `~/.claude/` (or `$CLAUDE_CONFIG_DIR`, with `.claude.json` inside it): `settings.json`, `.claude/settings{,.local}.json` (the local one also from the repo's main checkout), `~/.claude.json`, or `~/.claude/.config.json` if you still have it (user MCP, and the project's local ones, also when it is a worktree or a package of the repo), `.mcp.json`, `skills/*/` (in a git repo also those in packages below the top), `commands/**/*.md`, `agents/**/*.md`, `rules/**/*.md`, `workflows/**/*.js`, `loop.md`, `~/.claude/plugins/installed_plugins.json` + install folders (for a marketplace on your own machine, the folder it lists, which Claude Code runs from; there, files git ignores don't count), what the marketplace entry declares, plugins in skill folders, synced plugins and skills (`plugins/synced/`, `skills/synced/`), MCP servers that plugins ship (`.mcp.json` at the plugin root, then `plugin.json` `mcpServers` as a path, a map or a list), `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, also in `.claude/` |
 | Codex | `~/.codex/config.toml` (or `$CODEX_HOME`), profiles (`~/.codex/<name>.config.toml`) and `.codex/config.toml`: settings, `mcp_servers`, hooks; `hooks.json` in both; `skills/*/` incl. `.system/`; `plugins/cache/<market>/<plugin>/` and the servers in each plugin's `.mcp.json` and manifest; `rules/*.rules` in both; `AGENTS.md`, and the files named in `project_doc_fallback_filenames` and `model_instructions_file` |
 | Cursor | `~/.cursor/` and `.cursor/`: `mcp.json`, `hooks.json`, `skills/*/`, `rules/**/*.mdc`; `.cursorrules` |
 | Gemini CLI | `~/.gemini/` (or `$GEMINI_CLI_HOME/.gemini/`) and `.gemini/`: `settings.json` (`mcpServers`, `mcp.serverCommand`, hooks), `skills/*/`, `commands/**/*.toml`, `agents/**/*.md`; `~/.gemini/policies/`; `GEMINI.md` and the files `context.fileName` names, in the project and in `~/.gemini/`; `~/.gemini/extensions/*/` with their servers, linked ones included; the system `settings.json` and `system-defaults.json` ([paths](https://github.com/google-gemini/gemini-cli/blob/v0.74.1/docs/reference/configuration.md)) |
-| Devin (was Windsurf) | `~/.config/devin/` and `.devin/`: `mcp_config.json` (and `.local`), `config.json`, `hooks.v1.json`, `skills/*/`, `rules/`, `workflows/`, `AGENTS.md`; `~/.devin/rules/`; the old `~/.codeium/` and `~/.codeium/windsurf{,-next,-insiders}/`, `.windsurf/`, `.codeium/skills/`, `.windsurfrules`; the system folder (`/etc/devin`, `/etc/windsurf` on Linux). [Its docs](https://docs.devin.ai/cli/reference/configuration/read-config-from) list the other agents' files it also loads |
+| Devin (was Windsurf) | `~/.config/devin/` and `.devin/`: `mcp_config.json` (and `.local`), `config.json`, `hooks.v1.json`, `skills/*/`, `rules/`, `workflows/`, `AGENTS.md`; in the project `AGENT.md` and `AGENTS.local.md`; `~/.devin/rules/`; the old `~/.codeium/` and `~/.codeium/windsurf{,-next,-insiders}/`, `.windsurf/`, `.codeium/skills/`, `.windsurfrules`; the system folder (`/etc/devin`, `/etc/windsurf` on Linux). [Its docs](https://docs.devin.ai/cli/reference/configuration/read-config-from) list the other agents' files it also loads |
 | Copilot CLI, VS Code | VS Code user `mcp.json` (every profile) + `prompts/` (Linux, macOS and Windows paths), `.vscode/mcp.json`; `.github/`: `mcp.json`, `hooks/*.json`, `copilot/settings{,.local}.json`, `copilot-instructions.md`, `instructions/`, `prompts/`, `skills/`, `agents/`; `~/.copilot/` (or `$COPILOT_HOME`): `mcp-config.json`, `settings.json`, `hooks/*.json`, `skills/`, `agents/`, `instructions/`, `copilot-instructions.md`, `installed-plugins/` and their servers; `.copilot/mcp-config.json`, `.copilot/skills/` |
 | Shared | `~/.agents/skills/*/`, `.agents/skills/*/` |
 

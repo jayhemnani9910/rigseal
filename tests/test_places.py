@@ -134,7 +134,7 @@ def test_git_is_asked_also_in_a_repo_somebody_else_owns(skill, monkeypatch):
     calls, real = [], subprocess.run
     monkeypatch.setattr(gitignore.subprocess, "run", lambda cmd, **k: calls.append(cmd) or real(cmd, **k))
     assert cli(home, repo, "check", "--repo").exit_code == 0
-    asked = [cmd for cmd in calls if "check-ignore" in cmd]
+    asked = [cmd for cmd in calls if "--ignored" in cmd]
     assert asked and all("safe.directory=*" in cmd for cmd in asked)
 
 

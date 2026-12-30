@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -112,6 +112,7 @@ class Tree:
 
 _scan: dict[tuple[str, frozenset[str]], Tree] | None = None
 _seen: dict[str, str] = {}  # real path -> hash, within one scan
+_answers: dict[str, frozenset[str]] = {}
 _files = True
 
 
@@ -124,16 +125,24 @@ def one_scan(files: bool = True) -> Iterator[None]:
     global _scan, _files
     _scan, _files = {}, files
     _seen.clear()
+    _answers.clear()
     try:
         yield
     finally:
         _scan, _files = None, True
 
 
+def once_per_scan(key: str, ask: Callable[[], frozenset[str]]) -> frozenset[str]:
+    if _scan is None:
+        return ask()
+    if key not in _answers:
+        _answers[key] = ask()
+    return _answers[key]
+
+
 def hash_tree(root: Path, ignore: frozenset[str] = frozenset()) -> Tree:
     """Hash every file under root, dotfiles included. Symlinks are recorded by target, not followed.
-    Names in `ignore` (files or folders) are skipped, for agent bookkeeping that changes every session.
-    One that starts with `/` is a path from root."""
+    Files and folders whose real path is in `ignore` are skipped."""
     if not _files:
         return Tree("", [])
     if _scan is None:
@@ -147,19 +156,20 @@ def hash_tree(root: Path, ignore: frozenset[str] = frozenset()) -> Tree:
 def _hash_tree(root: Path, ignore: frozenset[str]) -> Tree:
     files: list[FileHash] = []
     total = 0
+    real = os.path.realpath(root)
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in ignore)
         base = Path(dirpath)
         if ignore:
-            at = "/" / base.relative_to(root)
-            dirnames[:] = [d for d in dirnames if (at / d).as_posix() not in ignore]
-            filenames = [f for f in filenames if (at / f).as_posix() not in ignore]
+            at = os.path.normpath(os.path.join(real, base.relative_to(root)))
+            dirnames[:] = [d for d in dirnames if os.path.join(at, d) not in ignore]
+            filenames = [f for f in filenames if os.path.join(at, f) not in ignore]
+        dirnames.sort()
         if ".git" in dirnames and not (base / ".git").is_symlink():
             # Noted, not hashed: no agent loads it, and a skill that is a git checkout would change with every fetch.
             dirnames.remove(".git")
             files.append(FileHash((base / ".git/*").relative_to(root).as_posix(), hash_bytes(b"not hashed")))
         # os.walk does not descend into symlinked dirs, so record them here.
-        for name in sorted(dirnames + [f for f in filenames if f not in ignore]):
+        for name in sorted(dirnames + filenames):
             p = base / name
             rel = p.relative_to(root).as_posix()
             try:

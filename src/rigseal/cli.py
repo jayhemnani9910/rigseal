@@ -106,6 +106,8 @@ def load(home: Path, project: Path | None) -> Ctx:
     _say_unreadable(errors)
     if ctx.project and any(i.kind == "skill" and i.scope == "project" for i in ctx.items) and shutil.which("git") is None:
         err.print("[yellow]warning:[/yellow] git was not found, so files it ignores (such as __pycache__) count as part of this project's skills.")
+    if ctx.left_out:
+        err.print(f"[yellow]note:[/yellow] {len(ctx.left_out)} entries of {lk.REPO_LOCK_NAME} are not on this disk. This is a sparse checkout, so rigseal can't tell if they were deleted: they are kept as they are.")
     return ctx
 
 
@@ -392,7 +394,7 @@ def _require_person() -> None:
     if os.environ.get("RIGSEAL_NONINTERACTIVE") == "1":
         return
     if not _interactive():
-        raise _fail("approving needs a person at a terminal.")
+        raise _fail("this needs a person at a terminal.")
 
 
 def _own_signer(ctx: Ctx, key: Path | None, no_sign: bool) -> str | None:
@@ -426,7 +428,7 @@ def _say_side_effects(ctx: Ctx, lock: lk.Lock, accepted: dict[str, dict], sign: 
         out.print("[yellow]warning:[/yellow] this replaces the old machine lock, so what you approved in other projects is gone. Approve it again there.")
     if lock.path.name != lk.REPO_LOCK_NAME:
         return
-    if old and (gone := sorted((set(old.items) - set(lock.items)) & set(ctx.current.repo))):
+    if old and (gone := sorted((set(old.items) - set(lock.items)) & (set(ctx.current.repo) | ctx.left_out))):
         out.print(f"[yellow]warning:[/yellow] the old {lk.REPO_LOCK_NAME} was not trusted. No longer in it until you approve them: {safe(', '.join(gone))}")
     if sign and (waiting := sorted(c.key for c in lk.unaccepted(accepted, lock.items))):
         out.print(f"[yellow]warning:[/yellow] your signature on {lk.REPO_LOCK_NAME} also covers what is in it but not approved here: {safe(', '.join(waiting))}")

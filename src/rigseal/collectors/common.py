@@ -6,11 +6,10 @@ import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
-from types import ModuleType
 from urllib.parse import urlparse
 
-from rigseal.collectors.gitignore import follow_links, ignored_in
-from rigseal.model import CollectError, FileHash, Item, hash_bytes, hash_file, hash_json, hash_tree, hashing, tree_digest
+from rigseal.collectors.gitignore import ignored, is_ignored
+from rigseal.model import CollectError, FileHash, Item, Tree, hash_bytes, hash_file, hash_json, hash_tree, hashing, tree_digest
 from rigseal.readers import read_json
 
 
@@ -82,23 +81,18 @@ def named_files(agent: str, project: Path, shared: set[str], mine: set[str]) -> 
             for i in optional_file(agent, project / name, "project" if name in shared else "local", "instructions", within=project, name=name)]  # fmt: skip
 
 
-def below(real: str, folder: Path, path: ModuleType = os.path) -> set[str]:
-    """What git ignores in a folder, as full paths in this system's own form."""
-    return {path.normpath(real + p) for p in ignored_in(folder)}
-
-
 def _matching(root: Path, suffix: str, within: Path | None) -> Iterator[Path]:
     """Files ending in suffix, in linked folders too, each real folder once. A linked folder outside `within` is
     given as it is; from one inside it, files git ignores are left out. A folder that can't be read is skipped: the
     agent can't read it either."""
-    todo, seen, skip = [(root, os.path.realpath(root))], set(), set()
+    links = lambda real: ignored(Path(real)) if within else frozenset()  # noqa: E731
+    start = os.path.realpath(root)
+    todo, seen = [(root, start, links(start) if root.is_symlink() else frozenset())], set()
     while todo:
-        folder, real = todo.pop()  # `real` is worked out along the way: resolving every path anew is slow in deep trees
+        folder, real, skip = todo.pop()  # `real` is worked out along the way: resolving every path anew is slow in deep trees
         if real in seen:
             continue
         seen.add(real)
-        if within and folder.is_symlink():
-            skip |= below(real, Path(real))
         try:
             found = sorted(folder.iterdir())
         except OSError:
@@ -108,11 +102,12 @@ def _matching(root: Path, suffix: str, within: Path | None) -> Iterator[Path]:
             if at in skip:
                 continue
             if p.is_dir():
-                linked = p.is_symlink()
-                if linked and escapes(p, within):
+                if not p.is_symlink():
+                    todo.append((p, at, skip))
+                elif escapes(p, within):
                     yield p
                 else:
-                    todo.append((p, os.path.realpath(p) if linked else at))
+                    todo.append((p, target := os.path.realpath(p), links(target)))
             elif p.name.endswith(suffix) and (p.is_file() or p.is_symlink()):
                 yield p
 
@@ -133,13 +128,14 @@ PACKAGE = re.compile(r"(@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*(\[[\w,-]+\])?((@|==)[
 
 def _package(command: str, args: object) -> str | None:
     """The package an `npx`/`uvx` style server runs. Args can hold secrets, so only one that comes first, or after flags
-    known to take no value, and looks like a package name counts."""
-    if Path(command).name.lower().removesuffix(".cmd") not in RUNNERS or not isinstance(args, list):
+    known to take no value, and looks like a package name counts. None if a second package follows."""
+    runner = Path(command).name.lower().removesuffix(".cmd")
+    if runner not in RUNNERS or not isinstance(args, list):
         return None
-    rest = [str(a) for a in args]
-    while rest and rest[0] in ("-y", "--yes", "-q", "--quiet", "-p", "--package", "--from"):
-        rest.pop(0)
-    return rest[0] if rest and PACKAGE.fullmatch(rest[0]) else None
+    rest, python = [str(a) for a in args], ("-p", "--python") if runner == "uvx" else ()
+    while rest and rest[0] in ("-y", "--yes", "-q", "--quiet", "-p", "--package", "--from", *python):
+        del rest[: 2 if rest[0] in python else 1]
+    return rest[0] if rest and PACKAGE.fullmatch(rest[0]) and rest[1:2] not in (["-p"], ["--package"]) else None
 
 
 def mcp_item(agent: str, name: str, cfg: object, scope: str, where: Path) -> Item:
@@ -175,13 +171,22 @@ def mcp_items(agent: str, servers: object, scope: str, where: Path) -> list[Item
 
 
 def tree_item(agent: str, d: Path, scope: str, kind: str, name: str, details: dict | None = None,
-              ignore: frozenset[str] = frozenset()) -> Item:  # fmt: skip
-    tree = hash_tree(d, ignore)
+              skip: tuple[str, ...] = (), shared: bool = False) -> Item:  # fmt: skip
+    """A folder as one item. `skip` names bookkeeping at its top. Of a `shared` one, which others get through git, files
+    git ignores don't count, unless there are no others: then they are the skill or plugin."""
+    own = frozenset(os.path.join(os.path.realpath(d), *s.split("/")) for s in skip)
+    tree = hash_tree(d, own | ignored(d) if shared else own)
+    if shared and _empty(tree):
+        tree = hash_tree(d, own)
     details = dict(details or {})
     if tree.truncated:
         details["truncated"] = True
     files = [FileHash(f.path, f.sha256) for f in tree.files]  # the scan keeps the tree for other items
     return Item(agent, scope, kind, name, str(d), tree.sha256, files, details)
+
+
+def _empty(tree: Tree) -> bool:
+    return all(f.path.endswith(".git/*") for f in tree.files)
 
 
 def skill_item(agent: str, d: Path, scope: str, kind: str = "skill", within: Path | None = None) -> Item:
@@ -190,9 +195,41 @@ def skill_item(agent: str, d: Path, scope: str, kind: str = "skill", within: Pat
     details: dict = {"has_skill_md": (d / "SKILL.md").is_file()}
     if d.is_symlink():
         details["link"] = os.readlink(d)
-    item = tree_item(agent, d, scope, kind, d.name, details)
-    follow_links(item, within)
+    shared = within is not None and not (details["has_skill_md"] and is_ignored(d / "SKILL.md"))  # else it is your own, and all of it counts
+    item = tree_item(agent, d, scope, kind, d.name, details, shared=shared)
+    _follow_links(item, within, shared)
     return item
+
+
+def _deleted(d: Path) -> bool:
+    """A project's skill that is gone, though its folder stayed: git keeps no empty folders, and leaves what it ignores."""
+    return _empty(hash_tree(d, ignored(d))) and not any(p.name.lower() == "skill.md" for p in children(d))
+
+
+def _follow_links(item: Item, within: Path | None, shared: bool) -> None:
+    """A link inside a skill counts with what it points at, not only by its target's name. Only one level deep, and in a
+    project (`within`) only when it stays inside, and in a `shared` skill only what git has. A target in the skill's own folder is hashed there
+    already, and one the skill lies in would hold the lock itself."""
+    root, changed = os.path.realpath(item.path), False
+    for f in item.files:
+        path = Path(item.path, f.path)
+        if not path.is_symlink():
+            continue
+        real = Path(os.path.realpath(path))
+        if real.is_relative_to(root) or Path(root).is_relative_to(real) or escapes(real, within) or (shared and is_ignored(real)):
+            continue
+        if real.is_dir():
+            tree = hash_tree(real, ignored(real) if shared else frozenset())
+            content = tree.sha256
+            if tree.truncated:
+                item.details["truncated"] = True
+        elif real.is_file():
+            content = hash_file(real)
+        else:
+            continue
+        f.sha256, changed = hash_bytes(f"{f.sha256} {content}".encode()), True
+    if changed:
+        item.sha256 = tree_digest(item.files)
 
 
 def skill_dirs(agent: str, root: Path, scope: str, skip: tuple[str, ...] = (), kind: str = "skill",
@@ -206,7 +243,7 @@ def skill_dirs(agent: str, root: Path, scope: str, skip: tuple[str, ...] = (), k
     return [
         skill_item(agent, d, scope, kind, within)
         for d in children(root)
-        if d.name not in skip and (d.is_dir() or escapes(d, within))
+        if d.name not in skip and (escapes(d, within) or (d.is_dir() and not (within and hashing() and _deleted(d))))
     ]
 
 
