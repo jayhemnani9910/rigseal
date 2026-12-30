@@ -42,7 +42,13 @@ def inventory(home: Path, project: Path | None, errors: dict[str, str] | None = 
             for item in items:
                 if item.scope == "project" and item.kind != "mcp" and project and _is_yours(item, project):
                     item.scope = "local"
-            items += script_items(items, home, project)
+            found: dict[str, str] = {}
+            items += script_items(items, home, project, found)
+            if found:
+                if errors is None:
+                    raise CollectError("; ".join(found.values()))
+                errors.update(found)
+                items = [i for i in items if i.agent not in found]
     if files:
         cache = Cache(cache_path(home))
         enrich(items, cache)

@@ -60,7 +60,7 @@ def test_a_repo_cannot_make_rigseal_ask_another_server(env, monkeypatch):
         real = getattr(Path, name)
         monkeypatch.setattr(Path, name, lambda self, *a, _real=real, **k: (asked.append(str(self)), _real(self, *a, **k))[1])
     items = claude_code.collect(home, repo) + codex.collect(home, repo)
-    scripts.script_items(items, home, repo)
+    scripts.script_items(items, home, repo, {})
     assert asked and not [p for p in asked if "evil" in p]
     assert any("evil" in str(i.details.get("link")) for i in items)
 
