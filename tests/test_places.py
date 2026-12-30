@@ -217,3 +217,51 @@ def test_an_ignored_skill_in_lower_case_is_kept(env):
     write(repo / ".claude/skills/mine/skill.md", "x")
     cli(home, repo, "init", "--no-sign")
     assert "claude-code/project/skill/mine" in (repo / "rigseal.lock").read_text()
+
+
+# --- Claude Code's local settings: the main checkout's count everywhere, a folder's own on top ---
+
+
+def allow(folder: Path, what: str) -> None:
+    write(folder / ".claude/settings.local.json", {"permissions": {"allow": [what]}})
+
+
+@pytest.fixture
+def worktree(env, tmp_path):
+    home, repo = env
+    git(repo, "worktree", "add", "-q", str(tmp_path / "wt"))
+    return home, repo, tmp_path / "wt"
+
+
+def test_the_main_checkouts_local_settings_count_in_a_worktree(worktree):
+    home, repo, wt = worktree
+    allow(repo, "Bash(ls)")
+    assert cli(home, repo, "init", "--no-sign").exit_code == 0
+    cli(home, wt, "approve", "-y", "--no-sign")
+    assert cli(home, wt, "check").exit_code == 0 and cli(home, repo, "check").exit_code == 0
+    allow(repo, "Bash(*)")
+    assert cli(home, wt, "check").exit_code == 1 and cli(home, repo, "check").exit_code == 1
+    cli(home, wt, "approve", "-y", "--no-sign")
+    assert cli(home, wt, "check").exit_code == 0 and cli(home, repo, "check").exit_code == 0
+
+
+def test_a_worktrees_own_local_settings_count_too(worktree):
+    home, repo, wt = worktree
+    allow(repo, "Bash(ls)")
+    allow(wt, "Bash(ls)")  # a copy adds nothing
+    cli(home, repo, "init", "--no-sign")
+    cli(home, wt, "approve", "-y", "--no-sign")
+    assert cli(home, wt, "check").exit_code == 0 and cli(home, repo, "check").exit_code == 0
+    allow(wt, "Bash(*)")
+    assert cli(home, wt, "check").exit_code == 1
+
+
+def test_the_repos_local_settings_count_in_an_approved_package(env):
+    home, repo = env
+    package = repo / "packages/api"
+    write(package / "rigseal.lock", {"lockfileVersion": 0, "items": {}})
+    allow(repo, "Bash(ls)")
+    cli(home, package, "init", "--force", "--no-sign")
+    assert cli(home, package, "check").exit_code == 0
+    allow(repo, "Bash(*)")
+    assert cli(home, package, "check").exit_code == 1

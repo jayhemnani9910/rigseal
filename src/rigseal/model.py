@@ -70,6 +70,11 @@ def hash_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def hashing() -> bool:
+    """False while only config files are read (see `one_scan`)."""
+    return _files
+
+
 def hash_file(path: Path) -> str:
     if not _files:
         return ""

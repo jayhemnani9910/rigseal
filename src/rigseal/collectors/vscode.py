@@ -15,8 +15,7 @@ from rigseal.readers import read_json
 VSCODE = "vscode"
 COPILOT = "copilot-cli"
 RISKY_SETTINGS_KEYS = ("hooks", "disableAllHooks", "enabledPlugins", "extraKnownMarketplaces")
-COSMETIC_KEYS = ("$schema", "theme", "model", "banner")
-
+COSMETIC_KEYS = ("$schema", "theme", "model", "banner", "effortLevel", "contextTier")
 
 PLUGIN_MANIFESTS = ("plugin.json", ".plugin/plugin.json", ".github/plugin/plugin.json", common.MANIFEST)
 PLUGIN_SERVERS = ("mcp.json", ".mcp.json", ".github/mcp.json")

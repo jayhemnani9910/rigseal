@@ -22,6 +22,12 @@ def ignored(project: Path, groups: list[tuple[Path, list[str]]]) -> set[str]:
     return set().union(*(_ask_git(folder, paths) or set() for folder, paths in groups))
 
 
+def ignored_in(folder: Path) -> frozenset[str]:
+    """What git ignores inside a folder, in the form `hash_tree` skips: `/path` from that folder."""
+    found = _git(folder, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]) or set()
+    return frozenset("/" + p.rstrip("/") for p in found)
+
+
 def _ask_git(folder: Path, paths: list[str]) -> set[str] | None:
     real = {p: os.path.join(os.path.realpath(os.path.dirname(p)), os.path.basename(p)) for p in paths}  # git refuses to go through a linked folder
     found = _git(folder, ["check-ignore", "-z", "--stdin"], b"\0".join(map(os.fsencode, real.values())))
@@ -47,8 +53,7 @@ def drop_ignored(items: list[Item], project: Path) -> None:
     trees = {}
     for item in items:
         if item.scope == "project" and item.details.get("truncated"):  # don't let ignored files use up the limit
-            skip = _git(Path(item.path), ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"]) or set()
-            tree = hash_tree(Path(item.path), frozenset("/" + p.rstrip("/") for p in skip))  # nothing to skip: the same scan again, from memory
+            tree = hash_tree(Path(item.path), ignored_in(Path(item.path)))  # nothing to skip: the same scan again, from memory
             if any(not f.path.endswith(".git/*") for f in tree.files):
                 item.files, item.sha256 = tree.files, tree.sha256
                 if not tree.truncated:

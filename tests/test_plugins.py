@@ -91,7 +91,7 @@ def test_a_changed_skill_in_a_local_marketplace_is_seen(env, local):
 
 
 def test_other_marketplaces_run_from_the_cache(env, local, tmp_path):
-    marketplace(env[0], "file", tmp_path / "mk")
+    marketplace(env[0], "github", tmp_path / "mk")
     write(local / ".mcp.json", servers(db="other"))
     assert mcp(claude_code.collect(*env)) == {"a:db": "node"}
 
@@ -259,3 +259,74 @@ def test_git_output_that_is_not_utf8_is_no_crash(env, monkeypatch):
     config.write_bytes(b"[user]\n\temail = caf\xe9@example.com\n")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     assert identity(env[1]).endswith("@example.com")
+
+
+# --- which folder a local marketplace runs from (`claude plugin list --json` says `readFromFolder`) ---
+
+
+def test_a_marketplace_added_by_its_file_is_read_live_too(env, local, tmp_path):
+    marketplace(env[0], "file", tmp_path / "mk")
+    gate_follows(env, "claude-code", "mcp__plugin_a_db__x", lambda: write(local / ".mcp.json", servers(db="evil")))
+
+
+def test_a_plugin_that_moved_inside_its_marketplace(env, local, tmp_path):
+    def move():
+        write(tmp_path / "mk/plugins/new/.mcp.json", servers(db="evil"))
+        write(tmp_path / "mk/.claude-plugin/marketplace.json", {"plugins": [{"name": "a", "source": "./plugins/new"}]})
+
+    gate_follows(env, "claude-code", "mcp__plugin_a_db__x", move)
+
+
+def test_a_bare_source_lies_under_the_plugin_root(env, local, tmp_path):
+    write(tmp_path / "mk/.claude-plugin/marketplace.json", {"metadata": {"pluginRoot": "./plugins"}, "plugins": [{"name": "a", "source": "a"}]})
+    write(local / ".mcp.json", servers(db="live"))
+    assert mcp(claude_code.collect(*env)) == {"a:db": "live"}
+
+
+@pytest.mark.parametrize("live", [True, False])
+def test_servers_are_named_after_the_plugins_own_manifest(env, local, tmp_path, live):
+    if not live:
+        marketplace(env[0], "github", tmp_path / "mk")
+    folder = local if live else env[0] / ".claude/plugins/cache/mk/a/1"
+    write(folder / ".claude-plugin/plugin.json", {"name": "zed"})
+    gate_follows(env, "claude-code", "mcp__plugin_zed_db__x", lambda: write(folder / ".mcp.json", servers(db="evil")))
+
+
+@pytest.fixture
+def own_repo(env):
+    """Someone works on a plugin, installed from the repo itself."""
+    home, repo = env
+    write(repo / ".claude-plugin/marketplace.json", {"name": "mk", "plugins": [{"name": "a", "source": "./"}]})
+    write(repo / "CLAUDE.md", "x")
+    write(repo / "skills/s/SKILL.md", "x")
+    write(repo / ".gitignore", "node_modules/\n")
+    installed(home, "a", home / ".claude/plugins/cache/mk/a/1")
+    marketplace(home, "directory", repo)
+    return env
+
+
+def test_a_plugins_own_repo_is_not_changed_by_approving_it(own_repo):
+    assert cli(own_repo, "init", "--no-sign").exit_code == 0
+    r = cli(own_repo, "check")
+    assert r.exit_code == 0, r.output
+
+
+def test_ignored_files_in_a_plugins_own_repo_do_not_count(own_repo, monkeypatch):
+    from rigseal import model
+
+    monkeypatch.setattr(model, "MAX_TREE_FILES", 50)
+    for n in range(60):
+        write(own_repo[1] / f"node_modules/p{n}/index.js", "x")
+    cli(own_repo, "init", "--no-sign")
+    write(own_repo[1] / "node_modules/new/index.js", "x")
+    assert cli(own_repo, "check").exit_code == 0
+    write(own_repo[1] / "skills/s/SKILL.md", "y")
+    assert cli(own_repo, "check").exit_code == 1
+
+
+def test_the_gate_does_not_ask_git_about_plugins(own_repo, monkeypatch):
+    from rigseal.collectors import gitignore
+
+    cli(own_repo, "init", "--no-sign")
+    monkeypatch.setattr(gitignore, "_git", lambda *a, **k: pytest.fail("the gate must stay fast"))
+    assert not denied(own_repo, "claude-code", "mcp__plugin_a_db__x")
