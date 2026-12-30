@@ -33,7 +33,7 @@ rigseal diff       # what changed, and why it's risky
 rigseal approve    # you made the change, accept it
 ```
 
-Didn't make the change? Undo it, and rigseal goes back to clean.
+Didn't make the change? Undo it, and rigseal goes back to clean. If it came with a pull, use `git revert`.
 
 ```sh
 git restore .mcp.json
@@ -45,6 +45,8 @@ To turn rigseal off, take its hooks out first. They deny MCP calls when rigseal 
 rigseal setup --remove
 uv tool uninstall rigseal
 ```
+
+Already uninstalled, and MCP calls are blocked? Install it again and run these two.
 
 ## How it works
 

@@ -429,10 +429,16 @@ def _to_sign(ctx: Ctx, everything: bool) -> list[lk.Lock]:
     return [lock for lock in locks if lock and not lock.signed_by and lock == lk.read_lock(lock.path)]
 
 
+def _drops_other_projects(ctx: Ctx, lock: lk.Lock) -> bool:
+    """Writing this lock loses what the one on disk holds for other projects, because its signature no longer passes."""
+    old = lk.read_lock(lock.path)
+    return bool(old and {*old.accepted, *old.projects} - {*lock.accepted, *lock.projects, ctx.repo_key, ctx.project_key})
+
+
 def _say_side_effects(ctx: Ctx, lock: lk.Lock, accepted: dict[str, dict], sign: bool) -> None:
     """What writing this lock does besides what you approved. `accepted` is what this machine accepts of the repo once done."""
     old = lk.read_lock(lock.path)
-    if old and {*old.accepted, *old.projects} - {*lock.accepted, *lock.projects, ctx.repo_key, ctx.project_key}:
+    if _drops_other_projects(ctx, lock):
         out.print("[yellow]warning:[/yellow] this replaces the old machine lock, so what you approved in other projects is gone. Approve it again there.")
     if lock.path.name != lk.REPO_LOCK_NAME:
         return
@@ -707,6 +713,8 @@ def approve(
             out.print(f"[red]signature:[/red] {safe(p)}")
         shown = [c for c in pending if wanted is None or c.key in wanted]
         print_changes(shown, change_findings(ctx, shown))
+        if ctx.machine and _drops_other_projects(ctx, ctx.machine):
+            out.print(f"[yellow]warning:[/yellow] going on starts a new machine lock, so what you approved in other projects will be gone. If {safe(lk.rigseal_dir(ctx.home) / 'allowed_signers')} only needs correcting, answer no and do that first.")
         if not typer.confirm(f"Approve {len(shown)} change(s)?", default=False):
             raise typer.Exit(1)
     _run_approve(ctx, wanted, key, no_sign, allow_unsigned)
@@ -783,17 +791,22 @@ def watch(
         state["note"] = note
 
     def check() -> wt.Result:
+        last, errors = state.get("result") or wt.Result([], [], {}), {}
         try:
-            ctx = load_ctx(home, project)
-        except CollectError as e:  # e.g. a config caught half-written by an editor: keep the last result, try again
+            ctx = load_ctx(home, project, errors)
+        except CollectError as e:  # e.g. a lock caught half-written: keep the last result, try again
             say_once(f"error: {e}")
-            return state.get("result") or wt.Result([], [], {})
+            return last
         found, note = drift(ctx)
-        say_once(note)
+        say_once("; ".join([*(f"left out {agent}: {why}" for agent, why in errors.items()), *([note] if note else [])]))
         current = {**ctx.current.repo, **ctx.current.machine, **ctx.current.local}
         locks = [lk.machine_lock_path(ctx.home)] + ([lk.repo_lock_path(ctx.project)] if ctx.project else [])
         shas = {c.key: current.get(c.key, {}).get("sha256") for c in found}
-        state["ctx"], state["result"] = ctx, wt.Result(wt.watched_paths(ctx.items, locks), found, shas)
+        # What can't be compared right now is neither approved nor reverted.
+        kept = [c for c in last.found if ctx.machine is None or c.key.split("/", 1)[0] in errors]
+        found, shas = [*found, *kept], shas | {c.key: last.shas.get(c.key) for c in kept}
+        paths = wt.watched_paths(ctx.items, locks + (last.paths if errors else []))
+        state["ctx"], state["result"] = ctx, wt.Result(paths, found, shas)
         return state["result"]
 
     watcher = wt.Watcher(check, rescan=rescan)
