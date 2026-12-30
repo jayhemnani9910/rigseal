@@ -235,8 +235,19 @@ def installed(target: Target) -> bool:
 def turned_off(target: Target) -> str | None:
     """The setting that stops this agent from running hooks at all, if the user has it on."""
     if target.agent == "codex":
-        features = (read_toml(target.path.with_name("config.toml")) or {}).get("features")
-        return "features.hooks" if isinstance(features, dict) and features.get("hooks") is False else None
+        config = read_toml(target.path.with_name("config.toml")) or {}
+        if isinstance(features := config.get("features"), dict) and features.get("hooks") is False:
+            return "features.hooks"
+        state = config["hooks"].get("state") if isinstance(config.get("hooks"), dict) else None
+        state = state if isinstance(state, dict) else {}
+        groups = _read(target).get("hooks", {}).get("PreToolUse")
+        for g, group in enumerate(groups if state and isinstance(groups, list) else []):
+            own = group.get("hooks") if isinstance(group, dict) else None
+            for i, hook in enumerate(own if isinstance(own, list) else []):
+                entry = state.get(f"{target.path}:pre_tool_use:{g}:{i}")
+                if _runs(hook, target.command) and isinstance(entry, dict) and entry.get("enabled") is False:
+                    return "/hooks"
+        return None
     if target.agent == "copilot":
         settings = read_json(target.path.parents[1] / "settings.json") or {}
         return "disableAllHooks" if settings.get("disableAllHooks") is True else None

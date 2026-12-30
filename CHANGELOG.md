@@ -35,6 +35,7 @@
 - Servers in a project's `.mcp.json` without the `mcpServers` wrapper, which VS Code accepts, are checked. So are those of Codex plugins with only Cursor's manifest. Picking a model in Devin, or an advisor model in Claude Code, is no drift.
 - Claude Code: a plugin update that changes none of its files is no drift.
 - Windows: servers added with `claude mcp add` are found, a signed lock written there holds on Linux and in CI, text is read as UTF-8, link targets are written the same everywhere, and a repo can't make rigseal open a file on another server (`\\host\share`). Tested by playing Windows on Linux only.
+- Switching a hook off in Codex's `/hooks` is reported, and `status` says so when it is rigseal's. A VS Code input of type `command` counts as part of the server that uses it. The Codex app's looks are no drift.
 - `setup` takes its hooks out again when the first lock can't be written, say because the key can't sign. They would have blocked every MCP call.
 - R13 leaves Russian words with a Latin part alone, unless every Cyrillic letter in them looks like a Latin one.
 - `watch` goes on when one agent's config is broken, and no longer calls a change approved when the machine lock is gone. `approve` warns before it asks, not after, when other projects' approvals would be lost.

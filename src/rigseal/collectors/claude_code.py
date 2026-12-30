@@ -37,7 +37,8 @@ RISKY_SETTINGS_KEYS = (
 COSMETIC_KEYS = ("$schema", "theme", "model", "advisorModel", "effortLevel", "alwaysThinkingEnabled", "verbose", "editorMode", "spinnerTipsEnabled", "prefersReducedMotion",
                  "modelSettings", "fastMode", "tui", "voice", "voiceEnabled", "autoScrollEnabled", "axScreenReader", "emojiCompletionEnabled", "maxProseWidth",
                  "promptSuggestionEnabled", "showTurnDuration", "syntaxHighlightingDisabled", "terminalProgressBarEnabled", "terminalTitleFromRename",
-                 "timeFormat", "timeZone", "viewMode", "wheelScrollAccelerationEnabled")  # fmt: skip
+                 "timeFormat", "timeZone", "viewMode", "wheelScrollAccelerationEnabled", "autoCompactEnabled", "idleCompaction", "dialogExpiry",
+                 "awaySummaryEnabled", "preferredNotifChannel", "agentPushNotifEnabled", "inputNeededNotifEnabled")  # fmt: skip
 
 # Bookkeeping at the top of an installed plugin, one file per running session. Not part of the plugin.
 IN_USE = (".in_use",)

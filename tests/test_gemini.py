@@ -164,6 +164,14 @@ def test_status_says_when_claude_or_codex_hooks_are_turned_off(env):
     assert "claude-code turned off" in out and "codex turned off" in out
 
 
+def test_status_says_when_rigseals_own_codex_hook_is_switched_off(env):
+    write(env[0] / ".codex/config.toml", "")
+    cli(env, "setup", "--no-sign")
+    assert "codex on" in cli(env, "status").output
+    write(env[0] / ".codex/config.toml", f'[hooks.state."{env[0]}/.codex/hooks.json:pre_tool_use:0:0"]\nenabled = false\n')
+    assert "codex turned off" in cli(env, "status").output
+
+
 # --- rules --------------------------------------------------------------------
 
 

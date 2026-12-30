@@ -60,10 +60,16 @@ def _config(path: Path, scope: str, items: list[Item]) -> dict | None:
     if data is None:
         return None
     shown = dict(data)
-    if isinstance(hooks := data.get("hooks"), dict) and "state" in hooks:  # where Codex notes that you trusted a hook
-        shown["hooks"] = {k: v for k, v in hooks.items() if k != "state"}
+    if isinstance(hooks := data.get("hooks"), dict) and "state" in hooks:  # Codex notes there which hooks you trusted or switched off
+        state = hooks["state"] if isinstance(hooks["state"], dict) else {}
+        off = sorted(k for k, v in state.items() if isinstance(v, dict) and v.get("enabled") is False)
+        shown["hooks"] = {k: v for k, v in hooks.items() if k != "state"} | ({"state": off} if off else {})
         if not shown["hooks"]:
             del shown["hooks"]
+    if isinstance(desktop := data.get("desktop"), dict):  # the app's looks, but for two keys that start or place something
+        shown["desktop"] = {k: v for k, v in desktop.items() if k in ("custom_file_handlers", "git-worktree-root")}
+        if not shown["desktop"]:
+            del shown["desktop"]
     items.append(common.settings_item(AGENT, path, shown, scope, RISKY_CONFIG_KEYS, COSMETIC_KEYS))
     items += common.mcp_items(AGENT, _servers(data.get("mcp_servers")) if scope == "user" else data.get("mcp_servers"), scope, path)
     return data

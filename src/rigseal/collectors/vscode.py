@@ -4,6 +4,7 @@ Paths: https://docs.github.com/en/copilot/reference/hooks-reference and .../copi
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -15,7 +16,7 @@ from rigseal.readers import read_json
 VSCODE = "vscode"
 COPILOT = "copilot-cli"
 RISKY_SETTINGS_KEYS = ("hooks", "disableAllHooks", "enabledPlugins", "extraKnownMarketplaces")
-COSMETIC_KEYS = ("$schema", "theme", "model", "banner", "effortLevel", "contextTier")
+COSMETIC_KEYS = ("$schema", "theme", "model", "banner", "effortLevel", "contextTier", "showReasoning", "autoTier", "editorMode", "beep", "transcriptView", "colorMode", "renderMarkdown")
 
 PLUGIN_MANIFESTS = ("plugin.json", ".plugin/plugin.json", ".github/plugin/plugin.json", common.MANIFEST)
 PLUGIN_SERVERS = ("mcp.json", ".mcp.json", ".github/mcp.json")
@@ -106,4 +107,12 @@ def _hook_files(folder: Path, scope: str, within: Path | None = None) -> list[It
 
 
 def _mcp(agent: str, path: Path, key: str, scope: str) -> list[Item]:
-    return common.mcp_items(agent, (read_json(path) or {}).get(key), scope, path)
+    doc = read_json(path) or {}
+    servers, inputs = doc.get(key), doc.get("inputs")
+    if agent == VSCODE and isinstance(servers, dict) and isinstance(inputs, list):
+        # An input of this type runs a command of VS Code when a server that names it starts, so it is part of that server.
+        commands = {f"${{input:{i.get('id')}}}": i for i in inputs if isinstance(i, dict) and i.get("type") == "command"}
+        for name, cfg in servers.items():
+            if isinstance(cfg, dict) and (used := [i for ref, i in commands.items() if ref in json.dumps(cfg, ensure_ascii=False)]):
+                servers = {**servers, name: {**cfg, "inputs": used}}
+    return common.mcp_items(agent, servers, scope, path)
