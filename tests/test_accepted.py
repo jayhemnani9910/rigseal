@@ -211,3 +211,77 @@ def test_a_planted_git_file_does_not_borrow_another_repos_approvals(repo, tmp_pa
         write(fake / ".git", f"gitdir: {target}\n")
         assert main_checkout(fake) == str(fake)
         assert denied(home, fake)
+
+
+# --- teams that sign ----------------------------------------------------------
+
+
+def test_signed_teammates_do_not_lock_each_other_out(env, tmp_path, key):
+    """I have a key of my own and approve a teammate's signed lock. My list then holds only my key: that must not turn
+    their signature into a bad one, or make me sign the lock again."""
+    home, project = env
+    sign_as_author(tmp_path, key)
+    mine = tmp_path / "mine"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(mine)], check=True)
+    write(project / ".rigseal/allowed_signers", "".join(f'{who} namespaces="rigseal" {k.with_name(k.name + ".pub").read_text()}'
+          for who, k in (("me@example.com", key), ("bob@example.com", mine))))  # fmt: skip
+    write(tmp_path / "gitconfig", "[user]\n\temail = bob@example.com\n")
+    signature = (project / "rigseal.lock.sig").read_text()
+    r = cli(home, project, "approve", "--key", str(mine), "-y")
+    assert r.exit_code == 0 and "warning" not in r.output, r.output
+    assert "bob@example.com" in (home / ".rigseal/allowed_signers").read_text()
+    assert not denied(home, project) and cli(home, project, "check").exit_code == 0
+    assert (project / "rigseal.lock.sig").read_text() == signature
+
+
+def test_a_signed_lock_edited_afterwards_is_refused_without_any_signer_list(env, tmp_path, key):
+    home, project = env
+    sign_as_author(tmp_path, key)
+    cli(home, project, "approve", "--no-sign", "-y")
+    assert cli(home, project, "check").exit_code == 0
+    lock = (project / "rigseal.lock").read_text()
+    write(project / "rigseal.lock", lock.replace("db-mcp", "db-mcq"))
+    r = cli(home, project, "check")
+    assert r.exit_code == 1 and "bad signature" in r.output and denied(home, project)
+
+
+def test_listing_a_teammate_does_not_require_me_to_sign(env, key):
+    """~/.rigseal/allowed_signers with only a teammate in it says whose repo locks I trust."""
+    home, project = env
+    cli(home, project, "approve", "--no-sign", "-y")
+    write(home / ".rigseal/allowed_signers", f"alice@example.com {key.with_name(key.name + '.pub').read_text()}")
+    assert cli(home, project, "check").exit_code == 0
+    signers(home / ".rigseal/allowed_signers", key)  # now it names me: my locks have to be signed
+    r = cli(home, project, "check")
+    assert r.exit_code == 1 and "is not signed" in r.output
+
+
+def test_outdated_notes_in_a_teammates_signed_lock_do_not_stop_me(env, tmp_path, key):
+    home, project = env
+    doc = json.loads((project / "rigseal.lock").read_text())
+    doc["items"][DB]["details"]["command"] = "older"
+    doc["signedBy"] = "me@example.com"
+    write(project / "rigseal.lock", json.dumps(doc))
+    subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-n", "rigseal", "-f", str(key), str(project / "rigseal.lock")], check=True, capture_output=True)
+    r = cli(home, project, "approve", "--no-sign", "-y")
+    assert r.exit_code == 0 and not denied(home, project), r.output
+    assert json.loads((project / "rigseal.lock").read_text()) == doc
+
+
+def test_a_worktree_of_a_repo_with_the_project_in_a_subfolder(repo):
+    home, project, tree = repo
+    for top in (project, tree):
+        servers(top / "app", api="api")
+    author_home = project.parent / "other"
+    assert cli(author_home, project / "app", "init", "--force", "--no-sign").exit_code == 0
+    shutil.copy(project / "app/rigseal.lock", tree / "app/rigseal.lock")
+    assert denied(home, tree / "app", "api")
+    cli(home, project / "app", "approve", "--no-sign", "-y")
+    assert not denied(home, tree / "app", "api")
+
+
+def test_a_merge_conflict_says_what_to_do(env):
+    home, project = env
+    write(project / "rigseal.lock", '{\n<<<<<<< HEAD\n"a": 1\n=======\n"b": 2\n>>>>>>> x\n}')
+    r = cli(home, project, "diff")
+    assert r.exit_code == 2 and "merge conflicts" in r.output and "rigseal approve" in r.output

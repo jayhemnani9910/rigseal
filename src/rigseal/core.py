@@ -56,13 +56,14 @@ def main_checkout(project: Path) -> str:
     """The folder that names this repo in the machine lock: a git worktree counts as the checkout it was made from, so
     a new worktree doesn't ask again. The checkout has to list the worktree itself, since a folder that arrived as an
     archive can hold a `.git` file that points anywhere."""
-    link = project / ".git"
+    top = next((f for f in (project, *project.parents) if (f / ".git").exists()), project)
+    link = top / ".git"
     try:
         if link.is_file() and link.stat().st_size < 4096 and (text := link.read_text()).startswith("gitdir:"):
-            entry = (project / text.removeprefix("gitdir:").strip()).resolve()
+            entry = (top / text.removeprefix("gitdir:").strip()).resolve()
             listed = Path((entry / "gitdir").read_text().strip())
             if entry.parent.name == "worktrees" and entry.parents[1].name == ".git" and (entry / listed).resolve() == link.resolve():
-                return str(entry.parents[2])
+                return str(entry.parents[2] / project.relative_to(top))
     except (OSError, ValueError):
         pass
     return str(project)
@@ -110,7 +111,7 @@ def changes(ctx: Ctx, repo_only: bool) -> list[lk.Change]:
     result = lk.diff_entries(ctx.repo.items if ctx.repo else {}, ctx.current.repo, "repo")
     if not repo_only:
         if ctx.machine is None:
-            raise NotSetUp(f"no machine lock at {lk.machine_lock_path(ctx.home)}. Run `rigseal setup` first.")
+            raise NotSetUp(f"no machine lock at {lk.machine_lock_path(ctx.home)}. Run `rigseal setup` first, or pass --repo to check only this repo's lock.")
         result += lk.diff_entries(ctx.machine.items, ctx.current.machine, "machine")
         result += lk.diff_entries(ctx.machine.projects.get(ctx.project_key, {}), ctx.current.local, "machine")
         result = _with_unaccepted(ctx, result)
@@ -178,13 +179,16 @@ def item_paths(ctx: Ctx) -> dict[str, str]:
 
 
 def lock_problems(ctx: Ctx, lock: lk.Lock, require: bool, allowed: Path | None = None) -> list[str]:
-    """Signature problems of one lock. A list inside the repo can be edited along with the lock, so the repo lock
-    must also pass a list from outside it when there is one."""
+    """Signature problems of one lock. A repo lock is checked against the repo's own signer list, and against the one
+    you name. Not being in ~/.rigseal/allowed_signers is no problem: such a lock just isn't accepted on this machine until
+    you approve it (`_with_unaccepted`). With `require` there is no such step, and the repo can edit its own list along
+    with the lock, so a list from outside the repo has to pass too."""
     machine_list = lk.rigseal_dir(ctx.home) / "allowed_signers"
     project = ctx.project if ctx.project and lock.path == lk.repo_lock_path(ctx.project) else None
+    own = project / ".rigseal" / "allowed_signers" if project else machine_list
     named = allowed or (Path(v).expanduser() if (v := os.environ.get("RIGSEAL_ALLOWED_SIGNERS")) else None)
-    outside = (named or (machine_list if machine_list.is_file() else None)) if project else None
-    signers = signing.allowed_signers_for(project / ".rigseal" / "allowed_signers" if project else machine_list, ctx.project)
+    outside = (named or (machine_list if require and machine_list.is_file() else None)) if project else None
+    signers = own if project and not require else signing.allowed_signers_for(own, ctx.project)
 
     sig = lock.sig_path
     if sig.is_symlink() or (sig.exists() and (not sig.is_file() or sig.stat().st_size > MAX_SIG_BYTES)):
@@ -192,13 +196,16 @@ def lock_problems(ctx: Ctx, lock: lk.Lock, require: bool, allowed: Path | None =
     if not sig.exists():
         if lock.signed_by:
             return [f"{lock.path} says it is signed by {lock.signed_by} but {lock.sig_path.name} is missing"]
-        if require or signers.is_file() or (project and named):  # once signers are set up, unsigned is not ok
+        needed = signers.is_file() or named if project else signing.lists_me(signers, ctx.home, ctx.project)
+        if require or needed:  # once signers are set up, unsigned is not ok
             return [f"{lock.path} is not signed"]
         return []
     if not lock.signed_by:
         return [f"{lock.path} has a signature but no signedBy"]
-    lists = ([signers] if signers.is_file() or outside is None else []) + ([outside] if outside else [])
+    lists = ([signers] if signers.is_file() or (outside is None and (require or not project)) else []) + ([outside] if outside else [])
     try:
+        if not lists:  # nobody to compare the signer with, but the lock must still be the one that was signed
+            signing.intact(lock.path)
         for signer_list in dict.fromkeys(lists):
             signing.verify(lock.path, lock.signed_by, signer_list)
     except SignError as e:

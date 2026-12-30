@@ -67,16 +67,22 @@ def targets(home: Path) -> list[Target]:
     return found
 
 
-def _read(target: Target) -> dict:
+def _read(target: Target, write: bool = False) -> dict:
     doc = read_json(target.path)
     if doc is None:
         return dict(target.base)
     try:
+        if not write:
+            return _checked(target, doc)
         json.loads(target.path.read_text(encoding="utf-8-sig").strip() or "{}")
     except ValueError as e:  # read_json accepts comments, but writing the file back would lose them
         raise CollectError(
             f"{target.path} has comments or trailing commas, so rigseal won't rewrite it. Add the hooks by hand (see docs/reference.md)."
         ) from e
+    return _checked(target, doc)
+
+
+def _checked(target: Target, doc: dict) -> dict:
     hooks = doc.get("hooks", {})
     if not isinstance(hooks, dict) or not all(isinstance(v, list) for v in hooks.values()):
         raise CollectError(f"{target.path}: `hooks` is not in the expected format, so rigseal won't rewrite it.")
@@ -148,7 +154,7 @@ def _settings(target: Target, event: str) -> dict:
 
 def missing(target: Target) -> list[str]:
     """Events that don't call rigseal yet, or call it with older settings than it now needs.
-    Raises CollectError if the file can't be safely rewritten."""
+    Raises CollectError if the file can't be read."""
     hooks = _read(target).get("hooks", {})
     out = []
     for event in target.wanted:
@@ -156,6 +162,15 @@ def missing(target: Target) -> list[str]:
         if mine is None or any(mine.get(k) != v for k, v in _settings(target, event).items()):
             out.append(event)
     return out
+
+
+def refuses(target: Target) -> str | None:
+    """Why `add` would refuse this file, if it would."""
+    try:
+        _read(target, write=True)
+    except CollectError as e:
+        return str(e)
+    return None
 
 
 def installed(target: Target) -> bool:
@@ -185,7 +200,7 @@ def hooks_off(agent: str, settings: dict, command: str) -> str | None:
 
 
 def add(target: Target) -> None:
-    doc = _read(target)
+    doc = _read(target, write=True)
     hooks = doc.setdefault("hooks", {})
     for event in missing(target):
         mine = _ours(hooks.get(event, []), target.command, _probe(target, event))
@@ -200,7 +215,7 @@ def remove(target: Target) -> bool:
     """Take rigseal's hooks out of the file, under any matcher. Other hooks stay. True if anything changed."""
     if not target.path.exists():
         return False
-    doc = _read(target)
+    doc = _read(target, write=True)
     hooks = doc.get("hooks", {})
     changed = False
     for event, entries in list(hooks.items()):

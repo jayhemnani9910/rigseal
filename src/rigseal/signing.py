@@ -81,6 +81,23 @@ def verify(path: Path, signer: str, allowed_signers: Path) -> None:
         raise SignError(f"bad signature on {path}: {' '.join((out.stderr.strip() or out.stdout).split())}")
 
 
+def intact(path: Path) -> None:
+    """Raise SignError unless <path>.sig is a signature over this very file, whoever made it."""
+    with path.open("rb") as data:
+        out = _ssh_keygen(["-Y", "check-novalidate", "-n", NAMESPACE, "-s", str(path.with_name(path.name + ".sig"))], stdin=data)
+    if out.returncode != 0:
+        raise SignError(f"bad signature on {path}: {' '.join((out.stderr.strip() or out.stdout).split())}")
+
+
+def lists_me(signers: Path, *folders: Path | None) -> bool:
+    """Whether a signer list names you. One that names only teammates says whose repo locks you trust, not that you sign."""
+    if not signers.is_file():
+        return False
+    lines = [line.split() for line in signers.read_text(errors="replace").splitlines()]
+    names = {n.strip('"') for words in lines if words and not words[0].startswith("#") for n in words[0].split(",")}
+    return any(identity(f) in names for f in folders) or any("*" in n or "?" in n for n in names)
+
+
 def allowed_signers_for(default: Path, cwd: Path | None = None) -> Path:
     """`default` if it exists, else git's gpg.ssh.allowedSignersFile, else `default` (verify then fails clearly)."""
     if default.is_file():

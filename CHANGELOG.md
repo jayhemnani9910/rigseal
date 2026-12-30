@@ -6,6 +6,12 @@
 - Gemini CLI: rigseal reads its settings, MCP servers, extensions, skills, commands, agents, policies and `GEMINI.md`, and `rigseal setup` adds a hook that denies calls to a changed server.
 - Devin, called Windsurf until June 2026: rigseal reads its MCP servers, hooks, skills, rules and workflows, in the new and the old folders. Changes are tracked, not blocked.
 - `status` says when a setting turns an agent's hooks off, which also turns rigseal's gate off. R3 flags a repo that does it (`disableAllHooks`, `features.hooks`, `hooksConfig`).
+- Teams that sign: approving a teammate's signed lock no longer makes it invalid on your machine. A signer missing from your `~/.rigseal/allowed_signers` means "approve it once", not "bad signature". A list that names only teammates no longer requires your own locks to be signed.
+- Settings files are compared key by key. Changing the theme or model, or an agent rewriting the same settings, is no longer a change; neither is Codex noting that you trusted a hook or a folder, or git activity inside a skill that is a checkout. **Settings files, npx/uvx servers and skills with a `.git` folder show up once after the upgrade: approve them, and commit `rigseal.lock`.**
+- `diff` and `approve` show what a server runs (program, package and version, host, env names), before and after, and which settings keys changed.
+- `approve db` works when only one pending item has that name.
+- A merge conflict in `rigseal.lock` gets a message that says what to do.
+- `setup` accepts the hooks it adds itself, so there is no second approve.
 - `approve` no longer asks for a signing key when only the machine lock changes and the signed lock is the repo's.
 - Upgrading rigseal no longer makes the hooks report or deny items whose files did not change. Drift is the file hash plus the facts it doesn't cover (a link target, enabled, version).
 - `check` fails when a lock describes an item wrongly: right hash, but made-up or outdated capabilities, details or file list (`outdated`). A pull request could use that to look harmless. `rigseal approve` writes the entry again.

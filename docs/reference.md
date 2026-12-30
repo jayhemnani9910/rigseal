@@ -10,14 +10,14 @@ rigseal setup               # hooks + locks, in one step
 rigseal setup --remove      # take the hooks out (locks are kept)
 rigseal init                # only the locks: ~/.rigseal/machine.lock, and rigseal.lock in the repo
 rigseal diff                # what changed since you approved
-rigseal approve [KEY...]    # show changes and ask, then accept them (all, or just these keys)
+rigseal approve [KEY...]    # show changes and ask, then accept them (all, or just these keys; `db` works when only one item has that name)
 rigseal check               # exit 0 clean, 1 drift or bad signature, 2 error
 rigseal check --repo --require-signature   # in CI: repo lock only, must be signed
 ```
 
 Commands look at the repo around the folder you are in (the nearest `.git` or `rigseal.lock` above it), as the hooks do. `-p` picks another folder.
 
-`rigseal scan` runs the rules on everything, approved or not, and exits 1 on any HIGH finding (`--fail-on medium|low|never` to change that). Low findings are hidden unless you pass `--all`. `diff` and `check` show the same findings on items that were added or changed. A changed plugin shows file counts and any new capabilities; `rigseal diff --files` lists its files.
+`rigseal scan` runs the rules on everything, approved or not, and exits 1 on any HIGH finding (`--fail-on medium|low|never` to change that). Low findings are hidden unless you pass `--all`. `diff` and `check` show the same findings on items that were added or changed. For a server they show the program, package, host and names of env values, before and after; for a settings file, which top-level keys changed. Values are never shown. A changed plugin shows file counts and any new capabilities; `rigseal diff --files` lists its files.
 
 ## Watch and hooks
 
@@ -112,9 +112,9 @@ Per-file results are cached in `~/.cache/rigseal/` by file hash, so only new or 
 
 `rigseal.lock` holds project-level items and is meant to be committed. The machine lock holds your user-level setup and stays on your laptop. In a fresh clone with no `rigseal.lock`, every project MCP server, skill and hook shows up as new. With one, they show up as not approved on this machine until you run `rigseal approve` there once, unless the lock is signed by a key in your `~/.rigseal/allowed_signers`. The same goes for entries a pull adds or changes.
 
-<a id="signing"></a>**Signing.** `init` and `approve` sign each lock with `ssh-keygen -Y sign` using `--key`, `$RIGSEAL_SIGNING_KEY`, or git's SSH `user.signingkey` when it names a key file (a key written into the config itself, as 1Password does, is not used, and the locks stay unsigned). `check` verifies against `.rigseal/allowed_signers` in the repo (or `~/.rigseal/allowed_signers` for the machine lock). The repo can edit its own list, so the repo lock must also pass a list from outside it: `--allowed-signers`, `$RIGSEAL_ALLOWED_SIGNERS`, or `~/.rigseal/allowed_signers`. With none of those, `--require-signature` fails. The GitHub Action uses the base branch's list on a PR. The first signed `setup`, `init` or `approve` adds your own key to `~/.rigseal/allowed_signers` if that file doesn't exist. After signing, rigseal checks the result and warns if it would not pass, for example after you change your key or git email.
+<a id="signing"></a>**Signing.** `init` and `approve` sign each lock with `ssh-keygen -Y sign` using `--key`, `$RIGSEAL_SIGNING_KEY`, or git's SSH `user.signingkey` when it names a key file (a key written into the config itself, as 1Password does, is not used, and the locks stay unsigned). `check` verifies against `.rigseal/allowed_signers` in the repo (or `~/.rigseal/allowed_signers` for the machine lock). The repo can edit its own list, so with `--allowed-signers` or `$RIGSEAL_ALLOWED_SIGNERS` the repo lock must pass that list too. `--require-signature` needs a list from outside the repo: one of those, or `~/.rigseal/allowed_signers`. Without `--require-signature`, a signer who isn't in your `~/.rigseal/allowed_signers` is no error: you approve the lock once on your machine, as you would an unsigned one. The GitHub Action uses the base branch's list on a PR. The first signed `setup`, `init` or `approve` adds your own key to `~/.rigseal/allowed_signers` if that file doesn't exist. After signing, rigseal checks the result and warns if it would not pass, for example after you change your key or git email.
 
-On a team, commit `rigseal.lock.sig` next to `rigseal.lock`, and a `.rigseal/allowed_signers` with every teammate's key. Each teammate also needs those keys in their own `~/.rigseal/allowed_signers`, or a teammate's signature fails on their machine. The format is git's allowed-signers:
+On a team, commit `rigseal.lock.sig` next to `rigseal.lock`, and a `.rigseal/allowed_signers` with every teammate's key. To accept a teammate's approvals without being asked, add their line to your own `~/.rigseal/allowed_signers`. Once that file lists your own email, your machine lock has to be signed. The format is git's allowed-signers:
 
 ```
 you@example.com namespaces="rigseal" ssh-ed25519 AAAA...
@@ -126,7 +126,7 @@ rigseal only reads files. It never runs MCP servers, and it never prints secret 
 
 `approve` and `init` need a person at a terminal (set `RIGSEAL_NONINTERACTIVE=1` in CI). A signed lock can't be replaced by an unsigned one without `--allow-unsigned`, and once an `allowed_signers` file exists, `check` requires a valid signature. Read [threat-model.md](threat-model.md) for what this does and does not stop: the short version is that approvals are only as safe as a signing key the agent can't use.
 
-In a project, symlinks that leave the repo are recorded but not followed (R12). Folders stop hashing at 20,000 files or 500 MB, and configs over 10 MB or that aren't regular files are refused.
+In a project, symlinks that leave the repo are recorded but not followed (R12). A `.git` folder inside a skill or plugin is noted, not hashed. Folders stop hashing at 20,000 files or 500 MB, and configs over 10 MB or that aren't regular files are refused.
 
 ## What it reads
 

@@ -151,7 +151,13 @@ def read_lock(path: Path, repo: bool = False) -> Lock | None:
             raise CollectError(f"{path} is not a regular file; not reading it")
         if repo and path.stat().st_size > MAX_REPO_LOCK_BYTES:
             raise CollectError(f"{path} is over {MAX_REPO_LOCK_BYTES // 2**20} MB; not reading it")
-        doc = json.loads(path.read_text())
+        text = path.read_text()
+        if "\n<<<<<<< " in text:
+            raise CollectError(
+                f"{path} has merge conflicts. Merge the config files first, then take either side "
+                f"(`git checkout --ours {path.name}`, and its .sig if there is one) and run `rigseal approve`"
+            )
+        doc = json.loads(text)
     except FileNotFoundError:
         return None
     except (OSError, ValueError, RecursionError) as e:
@@ -215,14 +221,16 @@ class Change:
     details_changed: list[str] = field(default_factory=list)
     capabilities: list[str] = field(default_factory=list)  # "+ network", "+ host evil.com", "- shell"
     sha256: str = ""  # the item's current hash, empty once removed
+    before: dict = field(default_factory=dict)  # the details in the lock
+    after: dict = field(default_factory=dict)  # the details now
 
     def to_dict(self) -> dict:
-        return {k: v for k, v in self.__dict__.items() if k != "sha256" and (v or k in ("key", "status", "lock"))}
+        return {k: v for k, v in self.__dict__.items() if k not in ("sha256", "before", "after") and (v or k in ("key", "status", "lock"))}
 
 
 # Details worked out from bytes the hash already covers. A newer rigseal may read more out of the same bytes, so these
 # are not drift. Everything else in details (a link target, enabled, version, missing) is a fact of its own.
-DERIVED = frozenset({"capabilities", "hook_events", "transport", "command", "arg_count", "host", "has_skill_md"})
+DERIVED = frozenset({"capabilities", "hook_events", "transport", "command", "arg_count", "package", "host", "has_skill_md"})
 
 
 def _facts(entry: dict) -> dict:
@@ -254,7 +262,7 @@ def accept(accepted: dict[str, list[str]], current: dict[str, dict], keys: set[s
 
 def unaccepted(accepted: dict[str, list[str]], current: dict[str, dict]) -> list[Change]:
     return [
-        Change(key, "unaccepted", "machine", files_added=sorted(e["files"]), sha256=e["sha256"])
+        Change(key, "unaccepted", "machine", files_added=sorted(e["files"]), sha256=e["sha256"], after=e["details"])
         for key, e in sorted(current.items())
         if accept_digest(e) not in accepted.get(key, [])
     ]
@@ -273,7 +281,7 @@ def diff_entries(locked: dict[str, dict], current: dict[str, dict], lock_name: s
         if new is None:
             changes.append(Change(key, "removed", lock_name))
         elif old is None:
-            changes.append(Change(key, "added", lock_name, files_added=sorted(new["files"]), sha256=new["sha256"]))
+            changes.append(Change(key, "added", lock_name, files_added=sorted(new["files"]), sha256=new["sha256"], after=new["details"]))
         elif not (same := same_item(old, new)) or not _same_record(old, new):
             of, nf = old.get("files", {}), new["files"]
             od, nd = old.get("details") or {}, new.get("details") or {}
@@ -288,6 +296,8 @@ def diff_entries(locked: dict[str, dict], current: dict[str, dict], lock_name: s
                     details_changed=sorted(k for k in od.keys() | nd.keys() if od.get(k) != nd.get(k)),
                     capabilities=capability_diff(od.get("capabilities") or {}, nd.get("capabilities") or {}),
                     sha256=new["sha256"],
+                    before=od,
+                    after=nd,
                 )
             )
     return changes

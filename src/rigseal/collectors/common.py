@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 
-from rigseal.model import CollectError, FileHash, Item, hash_bytes, hash_file, hash_json, hash_tree
+from rigseal.model import CollectError, FileHash, Item, hash_bytes, hash_file, hash_json, hash_tree, tree_digest
 from rigseal.readers import read_json
 
 
@@ -65,13 +66,29 @@ def files_matching(agent: str, root: Path, suffix: str, kind: str, scope: str, w
     return items
 
 
-def settings_item(agent: str, path: Path, data: dict, scope: str, risky_keys: tuple[str, ...]) -> Item:
+def settings_item(agent: str, path: Path, data: dict, scope: str, risky_keys: tuple[str, ...], ignore: tuple[str, ...] = ()) -> Item:
+    """A settings file, hashed per top-level key, so a change says which one and rewriting the same settings is none.
+    Keys in `ignore` only change how the agent looks, or are written by the agent all day."""
     details: dict = {"risky_keys": [k for k in risky_keys if k in data]}
     if isinstance(data.get("hooks"), dict):
         details["hook_events"] = sorted(data["hooks"])
-    item = single_file(agent, path, scope, "settings", path.name, details)
-    item.raw = data
-    return item
+    files = [FileHash(k, hash_json(v)) for k, v in sorted(data.items()) if k not in ignore]
+    return Item(agent, scope, "settings", path.name, str(path), tree_digest(files), files, details, raw=data)
+
+
+RUNNERS = ("npx", "bunx", "pnpx", "uvx")
+PACKAGE = re.compile(r"(@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*(\[[\w,-]+\])?((@|==)[\w.^~<>=*-]+)?", re.I)
+
+
+def _package(command: str, args: object) -> str | None:
+    """The package an `npx`/`uvx` style server runs. Args can hold secrets, so only one that comes first, or after flags
+    known to take no value, and looks like a package name counts."""
+    if Path(command).name.lower().removesuffix(".cmd") not in RUNNERS or not isinstance(args, list):
+        return None
+    rest = [str(a) for a in args]
+    while rest and rest[0] in ("-y", "--yes", "-q", "--quiet", "-p", "--package", "--from"):
+        rest.pop(0)
+    return rest[0] if rest and PACKAGE.fullmatch(rest[0]) else None
 
 
 def mcp_item(agent: str, name: str, cfg: object, scope: str, where: Path) -> Item:
@@ -87,6 +104,8 @@ def mcp_item(agent: str, name: str, cfg: object, scope: str, where: Path) -> Ite
             details["command"] = (words[0] + (" ..." if len(words) > 1 else "")) if words else ""
             args = cfg.get("args")
             details["arg_count"] = len(args) if isinstance(args, list) else 0
+            if package := _package(details["command"], args):
+                details["package"] = package
         if url is not None:
             try:
                 details["host"] = urlparse(str(url)).netloc.rpartition("@")[2]  # never the user:password part

@@ -23,6 +23,9 @@ RISKY_CONFIG_KEYS = (
     "plugins",
 )
 
+# What Codex writes itself: looks, model choice, dismissed notices, which folders you trust (their config is read here anyway).
+COSMETIC_KEYS = ("model", "model_reasoning_effort", "model_reasoning_summary", "model_verbosity", "tui", "notice", "projects")
+
 optional_file = partial(common.optional_file, AGENT)
 skill_dirs = partial(common.skill_dirs, AGENT)
 
@@ -51,7 +54,12 @@ def _config(path: Path, scope: str, items: list[Item]) -> dict | None:
     data = read_toml(path)
     if data is None:
         return None
-    items.append(common.settings_item(AGENT, path, data, scope, RISKY_CONFIG_KEYS))
+    shown = dict(data)
+    if isinstance(hooks := data.get("hooks"), dict) and "state" in hooks:  # where Codex notes that you trusted a hook
+        shown["hooks"] = {k: v for k, v in hooks.items() if k != "state"}
+        if not shown["hooks"]:
+            del shown["hooks"]
+    items.append(common.settings_item(AGENT, path, shown, scope, RISKY_CONFIG_KEYS, COSMETIC_KEYS))
     items += common.mcp_items(AGENT, data.get("mcp_servers"), scope, path)
     return data
 

@@ -28,6 +28,7 @@ RISKY_SETTINGS_KEYS = (
     "agents",
     "experimental",
 )
+COSMETIC_KEYS = ("$schema", "ui", "theme", "model")
 
 
 def gemini_dir(home: Path) -> Path:
@@ -81,7 +82,7 @@ def _settings(path: Path, scope: str, items: list[Item]) -> set[str]:
     data = read_json(path)
     if data is None:
         return set()
-    items.append(common.settings_item(AGENT, path, data, scope, RISKY_SETTINGS_KEYS))
+    items.append(common.settings_item(AGENT, path, data, scope, RISKY_SETTINGS_KEYS, COSMETIC_KEYS))
     servers = data.get("mcpServers")
     servers = dict(servers) if isinstance(servers, dict) else {}
     mcp, context = data.get("mcp"), data.get("context")

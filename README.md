@@ -82,6 +82,8 @@ uv tool uninstall rigseal
 
 Commit `rigseal.lock`. If rigseal signs it for you, also commit `rigseal.lock.sig` and a `.rigseal/allowed_signers` file that lists the team's keys ([format](docs/reference.md#signing)). When a pull brings in items a teammate approved, rigseal asks you to approve them once too. It doesn't ask for locks signed by a key in your own `~/.rigseal/allowed_signers`.
 
+Merge conflict in `rigseal.lock`? Merge the config files, take either side of the lock (`git checkout --ours rigseal.lock`), and run `rigseal approve`.
+
 This fails any PR that changes agent config without approving it:
 
 ```yaml

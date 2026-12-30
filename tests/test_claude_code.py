@@ -84,7 +84,7 @@ def test_risky_settings_keys(setup):
 def test_mcp_details(setup):
     home, project = setup
     items = claude_code.collect(home, project)
-    assert by(items, "mcp", "db").details == {"transport": "stdio", "command": "npx", "arg_count": 2, "env_keys": ["TOKEN"]}
+    assert by(items, "mcp", "db").details == {"transport": "stdio", "command": "npx", "arg_count": 2, "package": "db-mcp", "env_keys": ["TOKEN"]}
     assert by(items, "mcp", "web").details == {"transport": "http", "host": "mcp.example.com", "headers_keys": ["Authorization"]}
 
 

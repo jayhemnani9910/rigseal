@@ -25,6 +25,9 @@ RISKY_SETTINGS_KEYS = (
     "statusLine",
 )
 
+# How Claude Code looks and thinks, changed all day from its menus. `outputStyle` and `language` are not here: they reach the prompt.
+COSMETIC_KEYS = ("$schema", "theme", "model", "effortLevel", "alwaysThinkingEnabled", "verbose", "editorMode", "spinnerTipsEnabled", "prefersReducedMotion")
+
 # Session bookkeeping inside synced plugins (one file per running session). Not part of the plugin.
 SYNCED_PLUGIN_IGNORE = frozenset({".in_use"})
 
@@ -69,7 +72,7 @@ def _settings(path: Path, scope: str) -> list[Item]:
     data = read_json(path)
     if data is None:
         return []
-    return [common.settings_item(AGENT, path, data, scope, RISKY_SETTINGS_KEYS)]
+    return [common.settings_item(AGENT, path, data, scope, RISKY_SETTINGS_KEYS, COSMETIC_KEYS)]
 
 
 def _user_mcp(path: Path, project: Path | None) -> list[Item]:

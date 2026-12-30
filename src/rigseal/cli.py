@@ -133,13 +133,16 @@ def print_changes(found: list[lk.Change], findings: dict[str, list[Finding]], al
         out.print(f"{marks[c.status]} {safe(c.key)}  [dim]({STATUS.get(c.status) or f'{c.lock} lock, {c.status}'})[/dim]")
         for f in findings.get(c.key, []):
             out.print(f"    {finding_line(f)}")
+        kind = c.key.split("/", 3)[2]
+        if c.status in ("added", "unaccepted") and (notes := _notes(kind, c.after)):
+            out.print(f"    {safe(notes)}")
         if c.status == "outdated":
             out.print("    The files are as approved, but what the lock says about them is not what rigseal reads now.")
             out.print("    An older rigseal wrote the entry, or someone edited it. `rigseal approve` writes it again.")
         elif c.status != "changed":
             continue
-        groups = (("changed", c.files_changed), ("new file", c.files_added), ("gone", c.files_removed))
-        if c.key.split("/", 3)[2] == "plugin" and not all_files:  # a plugin update touches many files; what it can now do matters more
+        groups = (("changed", c.files_changed), ("new" if kind == "settings" else "new file", c.files_added), ("gone", c.files_removed))
+        if kind == "plugin" and not all_files:  # a plugin update touches many files; what it can now do matters more
             counts = ", ".join(f"{len(files)} {label}" for label, files in groups if files)
             if counts:
                 out.print(f"    files: {counts} [dim](`rigseal diff --files` lists them)[/dim]")
@@ -152,17 +155,29 @@ def print_changes(found: list[lk.Change], findings: dict[str, list[Finding]], al
         for line in c.capabilities:
             out.print(f"    [bold]{safe(line)}[/bold]")
         other = [d for d in c.details_changed if d != "capabilities"]
-        if other:
-            out.print(f"    details: {safe(', '.join(other))}")
+        for d in other:
+            out.print(f"    {safe(_detail_change(d, c.before.get(d), c.after.get(d)))}")
+        if kind == "mcp" and c.status == "changed" and not other:
+            out.print(f"    same {'package' if 'package' in c.after else 'command' if 'command' in c.after else 'host'}; its args, env values or other settings changed")
 
 
-def _notes(item: Item) -> str:
-    d = item.details
+def _detail_change(name: str, old: object, new: object) -> str:
+    """One line for a detail that changed, with both values. Details never hold secrets."""
+    label = name.removesuffix("_keys").replace("_", " ")
+    if isinstance(old or [], list) and isinstance(new or [], list) and (old or new):
+        a, b = {str(v) for v in old or []}, {str(v) for v in new or []}
+        return f"{label}: " + ", ".join([f"+ {v}" for v in sorted(b - a)] + [f"- {v}" for v in sorted(a - b)])
+    return f"{label}: {'none' if old is None else old} -> {'none' if new is None else new}"
+
+
+def _notes(kind: str, d: dict) -> str:
     parts = []
     if d.get("risky_keys"):
         parts.append("risky: " + ", ".join(d["risky_keys"]))
     if d.get("transport"):
         parts.append(d["transport"] + (f" {d['command']}" if d.get("command") else "") + (f" {d['host']}" if d.get("host") else ""))
+    if d.get("package"):
+        parts.append(d["package"])
     if d.get("env_keys"):
         parts.append("env: " + ", ".join(d["env_keys"]))
     if d.get("version"):
@@ -173,7 +188,7 @@ def _notes(item: Item) -> str:
         parts.append("disabled")
     if d.get("missing"):
         parts.append("install folder missing")
-    if item.kind == "skill" and not d.get("has_skill_md"):
+    if kind == "skill" and not d.get("has_skill_md"):
         parts.append("no SKILL.md")
     return "; ".join(parts)
 
@@ -234,7 +249,7 @@ def status(
     for col in ("agent", "scope", "kind", "name", "files", "hash", "notes"):
         table.add_column(col, overflow="fold")
     for i in items:
-        table.add_row(i.agent, i.scope, i.kind, safe(i.name), str(len(i.files)), i.sha256[:12], safe(_notes(i)))
+        table.add_row(i.agent, i.scope, i.kind, safe(i.name), str(len(i.files)), i.sha256[:12], safe(_notes(i.kind, i.details)))
     out.print(table, soft_wrap=False)
     typer.echo(f"{len(items)} items")
 
@@ -309,12 +324,13 @@ def _save(lock: lk.Lock, key: Path | None, signer: str) -> str:
     return f"wrote and signed {safe(lock.path)}{also}"
 
 
-def _approved(ctx: Ctx, keys: set[str] | None, who: str) -> list[lk.Lock]:
-    """The locks as they are once `keys` (all if None) are approved. Only those that change."""
+def _approved(ctx: Ctx, keys: set[str] | None, who: str, keep: set[str] = frozenset()) -> list[lk.Lock]:
+    """The locks as they are once `keys` (all if None) are approved. Only those that change. Repo lock entries in `keep` stay as written."""
     when, out = lk.now(), []
     if ctx.project and (ctx.repo or ctx.current.repo):
         old = ctx.repo or lk.Lock(lk.repo_lock_path(ctx.project))
-        new_items = lk.apply(old.items, ctx.current.repo, keys, who, when)
+        chosen = keys if not keep else (set(old.items) | set(ctx.current.repo) if keys is None else keys) - keep
+        new_items = lk.apply(old.items, ctx.current.repo, chosen, who, when)
         if new_items != old.items:  # nothing of this project approved: leave the repo without a lock
             out.append(lk.Lock(old.path, new_items, signed_by=old.signed_by))
 
@@ -332,6 +348,14 @@ def _approved(ctx: Ctx, keys: set[str] | None, who: str) -> list[lk.Lock]:
     if ctx.machine is None or (new_m, projects, accepted) != (old_m.items, old_m.projects, old_m.accepted):
         out.append(lk.Lock(old_m.path, new_m, projects, old_m.signed_by, accepted))
     return out
+
+
+def _full_key(given: str, pending: list[lk.Change]) -> str:
+    """A pending change can be named by its last part (`db`) when only one has it."""
+    hits = [c.key for c in pending if c.key.split("/", 3)[3] == given]
+    if len(hits) > 1:
+        raise _fail(f"{given} matches {', '.join(hits)}. Use the full key.")
+    return hits[0] if hits else given
 
 
 def _interactive() -> bool:
@@ -368,6 +392,11 @@ def _run_approve(ctx: Ctx, keys: set[str] | None, key: Path | None, no_sign: boo
     sign_key = None if no_sign else signing.signing_key(key, ctx.project)
     who = signing.identity(ctx.project)
     todo = _approved(ctx, keys, who)
+    if sign_key is None and not allow_unsigned and ctx.repo and ctx.repo.signed_by:
+        # Rewriting outdated notes is not worth a teammate's signature: accept those entries here and leave the lock as it is.
+        current = ctx.current.repo
+        only_notes = {k for k, e in ctx.repo.items.items() if k in current and lk.same_item(e, current[k])}
+        todo = _approved(ctx, keys, who, keep=only_notes)
     signed = [lock for lock in todo if lock.signed_by]
     if sign_key is None and signed and not allow_unsigned:
         raise _fail(
@@ -395,7 +424,8 @@ def _warn_if_unverifiable(ctx: Ctx) -> None:
         lock = lk.read_lock(path) if path else None
         for problem in lock_problems(ctx, lock, False) if lock and lock.signed_by else []:
             out.print(f"[yellow]warning:[/yellow] {safe(problem)}")
-            out.print(f"    The lock is written, but it approves nothing until {safe(lk.rigseal_dir(ctx.home) / 'allowed_signers')} lists the key and email you sign with now (and `.rigseal/allowed_signers` in the repo, if it has one).")
+            where = Path(".rigseal/allowed_signers") if lock.path.name == lk.REPO_LOCK_NAME else lk.rigseal_dir(ctx.home) / "allowed_signers"
+            out.print(f"    It is signed by {safe(lock.signed_by)} and approves nothing until {safe(where)} lists that email with its key.")
 
 
 @app.command()
@@ -445,8 +475,18 @@ def setup(
         todo = [(t, events) for t in hook_config.targets(ctx.home) if (events := hook_config.missing(t))]
     except CollectError as e:
         raise _fail(str(e)) from e
+    skipped = False
+    for item in list(todo):
+        if why := hook_config.refuses(item[0]):
+            if item[0].agent != "gemini-cli":
+                raise _fail(why)
+            todo.remove(item)  # Gemini CLI's settings often hold comments: that must not keep the other agents unprotected
+            skipped = True
+            err.print(f"[yellow]skipped gemini-cli:[/yellow] {safe(why)}")
     fresh = ctx.machine is None
     if not todo and not fresh:
+        if skipped:
+            raise typer.Exit(2)
         out.print("already set up. `rigseal status` shows where things stand.")
         return
     if fresh:
@@ -465,13 +505,15 @@ def setup(
     if not yes and os.environ.get("RIGSEAL_NONINTERACTIVE") != "1" and not typer.confirm("Go ahead?", default=True):
         raise typer.Exit(1)
 
+    distrust(ctx)
+    pending = {c.key for c in changes(ctx, repo_only=False)} if ctx.machine else set()
     for target, _ in todo:
         hook_config.add(target)
         out.print(f"[green]hooks on[/green] for {target.agent}")
         if target.agent == "codex":
             out.print("Codex skips a new hook until you trust it: start Codex and run /hooks.")
     if not fresh:
-        out.print("Your settings changed, so run `rigseal approve` once to accept the new hooks.")
+        _approve_own_hooks(ctx.home, project, {t.path for t, _ in todo}, pending, key, no_sign)
         return
 
     ctx = load(home, project)  # the settings just changed, and the lock must include the new hooks
@@ -481,6 +523,20 @@ def setup(
         keys = set(ctx.current.machine) | set(ctx.current.local)
         keys |= set(ctx.current.repo) - {c.key for c in changes(ctx, repo_only=True)}
     _run_approve(ctx, keys, key, no_sign, allow_unsigned=True)
+
+
+def _approve_own_hooks(home: Path, project: Path | None, files: set[Path], pending: set[str], key: Path | None, no_sign: bool) -> None:
+    """You just agreed to these hooks, so accept the settings files they went into, if nothing else was pending there."""
+    ctx = load(home, project)
+    distrust(ctx)
+    now = {c.key for c in changes(ctx, repo_only=False)}
+    paths = {lk.item_key(i) for i in ctx.items if i.kind == "settings" and Path(i.path) in files}
+    signed = ctx.machine is not None and ctx.machine.signed_by
+    if (mine := (now & paths) - pending) and (not signed or (not no_sign and signing.signing_key(key, ctx.project))):
+        _run_approve(ctx, mine, key, no_sign, allow_unsigned=False)
+        now -= mine
+    if now:
+        out.print(f"{len(now)} change(s) are waiting: look with `rigseal diff`, accept with `rigseal approve`.")
 
 
 def _remove_hooks(home: Path, yes: bool) -> None:
@@ -527,7 +583,7 @@ def approve(
     ctx = load(home, project)
     problems = distrust(ctx)
     pending = changes(ctx, repo_only=False)
-    wanted = set(keys) if keys else None
+    wanted = {_full_key(k, pending) for k in keys} if keys else None
     if wanted and (unknown := wanted - {c.key for c in pending}):
         raise _fail(f"not a pending change: {', '.join(sorted(unknown))}. See `rigseal diff`.")
     if not pending:

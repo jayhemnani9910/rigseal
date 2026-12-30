@@ -39,8 +39,8 @@ A missing `rigseal.lock` counts as empty, so in a fresh clone every project-leve
 ```
 
 - **Key:** `agent/scope/kind/name`. If the same key comes up twice (e.g. a plugin installed twice), the second gets `#2`.
-- **`sha256`:** for folders (skills, plugins), the hash of the sorted `path\0sha256\n` lines of every file, dotfiles included, with symlinks recorded by target. For MCP servers, the hash of the server's config as canonical JSON. Secrets in env, args and headers are part of that hash but never written to the lock.
-- **`files`:** per-file hashes, so `diff` can say which file changed.
+- **`sha256`:** for folders (skills, plugins), the hash of the sorted `path\0sha256\n` lines of every file, dotfiles included, with symlinks recorded by target. For MCP servers, the hash of the server's config as canonical JSON. For settings files, the same line hash over their top-level keys, without the ones that only change looks. A `.git` folder counts as one fixed line. Secrets in env, args and headers are part of that hash but never written to the lock.
+- **`files`:** per-file hashes, so `diff` can say which file changed. For a settings file, a hash per top-level key.
 - **`details`:** non-secret facts shown to people (risky settings keys, MCP transport, the program a command starts, the host of a URL, env key names, symlink target). Facts the hash doesn't cover (`link`, `enabled`, `version`, `missing`, `truncated` and the like) are drift when they change. The rest is read out of bytes the hash covers, see `outdated` below.
 - **`details.capabilities`** (skills, commands, agents, rules, plugins): `shell`, `network`, `hosts` (from code and code blocks, not prose links), `sensitive_paths`, `hidden_chars` (per file), `allowed_tools`. Only present keys are written. `diff` prints changes here as `+ host x`, `- shell`, and so on.
 - **`path`** is informational and is not compared.
@@ -70,7 +70,7 @@ ssh-keygen -Y sign -n rigseal -f <key> rigseal.lock   # writes rigseal.lock.sig
 
 - Key: `--key`, then `$RIGSEAL_SIGNING_KEY`, then git `user.signingkey` when `gpg.format=ssh`. With no key, the lock is written unsigned and any old `.sig` is removed.
 - `signedBy` is the signer's git `user.email`.
-- `check` verifies against an allowed signers file (same format as git's): `.rigseal/allowed_signers` in the project for the repo lock, `~/.rigseal/allowed_signers` for the machine lock, else git `gpg.ssh.allowedSignersFile`. The repo lock must also pass a list from outside the repo, when there is one: `--allowed-signers`, `$RIGSEAL_ALLOWED_SIGNERS`, then `~/.rigseal/allowed_signers`.
+- `check` verifies against an allowed signers file (same format as git's): `.rigseal/allowed_signers` in the project for the repo lock, `~/.rigseal/allowed_signers` for the machine lock, else git `gpg.ssh.allowedSignersFile`. The repo lock must also pass the list you name with `--allowed-signers` or `$RIGSEAL_ALLOWED_SIGNERS`, and with `--require-signature` a list from outside the repo (one of those, or `~/.rigseal/allowed_signers`). With no list to check against, the signature must still match the file.
 - A lock with `signedBy` but no `.sig` fails `check`, so a deleted signature is caught. Use `--require-signature` in CI so an unsigned lock fails too. It also fails when the only signer list is inside the repo.
 
 ## Exit codes
