@@ -205,6 +205,17 @@ def test_a_script_linked_out_of_the_repo_does_not_undo_the_filter(env, tmp_path)
     assert scripts(env) == {"claude-code/project/lnk/y.sh"}
 
 
+def test_a_script_in_a_linked_repo_that_ignores_it_is_still_flagged(env, tmp_path):
+    _, project = env
+    write(tmp_path / "far/run.sh", "x")
+    write(tmp_path / "far/.gitignore", "*.sh\n")
+    subprocess.run(["git", "init", "-q", str(tmp_path / "far")], check=True)
+    (project / "bin").symlink_to(tmp_path / "far")
+    servers(env, a={"command": "./bin/run.sh"})
+    item = next(i for i in inventory(*env) if i.kind == "script")
+    assert item.details["outside_project"]
+
+
 def test_my_script_linked_to_a_file_nobody_may_read_is_no_crash(env, tmp_path):
     write(tmp_path / "far.py", "x")
     (env[0] / "tool.py").symlink_to(tmp_path / "far.py")

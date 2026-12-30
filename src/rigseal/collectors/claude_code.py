@@ -137,9 +137,6 @@ def _project_keys(project: Path) -> list[Path]:
 # What a marketplace entry says about a plugin without changing what it does.
 ENTRY_INFO = ("name", "source", "description", "version", "author", "category", "tags", "keywords", "homepage", "repository", "license", "strict", "relativeSource", "sourceIsExternal", "displayName")
 
-# In a plugin's own repo, but no part of the plugin: what rigseal writes after hashing it, and Claude Code's worktrees.
-OWN_FILES = ("rigseal.lock", "rigseal.lock.sig", ".claude/worktrees")
-
 
 def _plugins(root: Path) -> list[Item]:
     path = root / "installed_plugins.json"
@@ -160,7 +157,7 @@ def _plugins(root: Path) -> list[Item]:
             # No path, or a relative one, would hash whatever folder rigseal was started in.
             if isinstance(where, str) and Path(where).is_absolute() and Path(where).is_dir():
                 # A live one is a folder somebody works in.
-                items.append(common.tree_item(AGENT, Path(where), "plugin", "plugin", name, details, OWN_FILES if live else IN_USE, shared=bool(live)))
+                items.append(common.tree_item(AGENT, Path(where), "plugin", "plugin", name, details, common.OWN_FILES if live else IN_USE, shared=bool(live)))
                 declared = {k: v for k, v in entry[1].items() if k not in ENTRY_INFO} if isinstance(entry[1], dict) else {}
                 if declared:  # servers, hooks and more can sit in the marketplace's entry, outside the plugin's folder
                     item = common.settings_item(AGENT, entry[0], declared, "plugin", RISKY_SETTINGS_KEYS)

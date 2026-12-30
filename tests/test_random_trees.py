@@ -24,6 +24,7 @@ def git(folder: Path, *args: str) -> None:
 class World:
     def __init__(self, tmp: Path, seed: int):
         self.pick = random.Random(seed)
+        self.portable = self.pick.random() < 0.7  # no absolute links, which break in every clone
         self.home, self.repo = tmp / "home", tmp / "repo"
         self.loaded: list[Path] = []
         self.quiet: list[Path] = []
@@ -50,7 +51,7 @@ class World:
 
     def link(self, at: Path, to: Path) -> None:
         at.parent.mkdir(parents=True, exist_ok=True)
-        at.symlink_to(os.path.relpath(to, at.parent) if self.maybe() else to)
+        at.symlink_to(os.path.relpath(to, at.parent) if self.portable or self.maybe() else to)
 
     def content(self, folder: Path, junk: list[Path]) -> None:
         """Files as in a skill. `junk` takes what git ignores."""
@@ -135,6 +136,12 @@ class World:
         if self.maybe():
             git(self.repo, "add", "-A")
 
+    def clone(self, to: Path) -> None:
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "x")
+        git(self.repo, "clone", "-q", str(self.repo), str(to))
+        self.repo = to
+
     def gate(self) -> list[str]:
         """The changed servers, as the MCP gate sees them: it reads config files only."""
         return [c.key for c in drift(load_ctx(self.home, self.repo, files=False))[0] if "/mcp/" in c.key]
@@ -165,3 +172,7 @@ def test_what_is_loaded_counts_and_nothing_else(tmp_path, monkeypatch, seed):
         path.write_text(old.replace("node", "evil"))
         assert world.gate(), f"not noticed: {path}"
         path.write_text(old)
+    if world.portable:  # a teammate, or CI
+        world.clone(tmp_path / "clone")
+        r = world.run("check", "--repo")
+        assert r.exit_code == 0, "in a clone: " + r.output

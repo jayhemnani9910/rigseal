@@ -29,7 +29,9 @@
 - Reads a repo's `.codex/rules/` and the file `context.fileName` names in `~/.gemini/`. They show up as new once.
 - An `approve` left open at its prompt no longer undoes one made in another terminal.
 - `setup` and `setup --remove` go on with the other agents when one agent's settings can't be written, and exit 2. A settings file with comments still stops `setup` before it changes anything, except Gemini CLI's, which is skipped.
-- In a sparse checkout, entries that are not on your disk are kept and counted in a note. `check` fails when the repo's signer list is not on your disk.
+- What git ignores in a project (a skill, command, settings or instruction file of your own) goes in your machine lock, not in `rigseal.lock`, where every clone and CI reported it as removed. **It shows up once as removed from the repo's lock and new in yours: approve it, and commit `rigseal.lock`.**
+- A skill that is a git submodule no longer differs in every worktree. It shows up once.
+- In a sparse checkout, entries that are not on your disk are kept and counted in a note. When the repo's signer list is not on your disk, `check` fails and nothing is approved.
 - `approve --key` without item names also signs locks that have no signature yet, and rigseal warns when a signature covers entries you haven't approved or a replaced lock drops some.
 - Git's own `allowedSignersFile` no longer makes rigseal ask for a signed machine lock; only `~/.rigseal/allowed_signers` does.
 - After an unsigned approve on a machine that signs, rigseal says why the lock doesn't count and how to stop signing.

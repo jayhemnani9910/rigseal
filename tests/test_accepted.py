@@ -400,7 +400,7 @@ def test_running_a_skill_is_not_drift(skill):
 def test_a_skill_git_ignores_as_a_whole_is_still_tracked(skill):
     home, project = skill
     write(project / ".claude/skills/mine/SKILL.md", "changed")
-    assert "claude-code/project/skill/mine" in pending(home, project)
+    assert "claude-code/local/skill/mine" in pending(home, project)
 
 
 @pytest.mark.parametrize("how", ["link", "children"])
@@ -416,7 +416,7 @@ def test_a_skill_with_only_ignored_files_is_still_tracked(skill, how):
     write(project / ".gitignore", rule + "\n")
     cli(home, project, "approve", "--no-sign", "-y")
     write(edited, "changed")
-    assert "claude-code/project/skill/linked" in pending(home, project)
+    assert "claude-code/local/skill/linked" in pending(home, project)
 
 
 def test_a_submodule_skill_does_not_undo_the_filter_for_the_others(skill, tmp_path):
@@ -438,7 +438,7 @@ def test_a_big_ignored_folder_does_not_use_up_the_file_cap(skill, monkeypatch):
     monkeypatch.setattr("rigseal.model.MAX_TREE_FILES", 10)
     for i in range(20):
         write(project / f".claude/skills/pdf/.venv/{i}", "x")
-    write(project / ".gitignore", ".venv/\n")
+    write(project / ".gitignore", ".venv/\n/.claude/skills/mine/\n")
     assert pending(home, project) == {}
     write(project / ".claude/skills/pdf/x.py", "changed")
     assert "claude-code/project/skill/pdf" in pending(home, project)
@@ -464,7 +464,7 @@ def test_a_skill_with_its_own_git_inside_an_ignored_folder(skill):
     write(own / "run.log", "x")
     first = pending(home, project)
     write(project / ".claude/skills/a/SKILL.md", "x")  # sorts before it
-    assert pending(home, project).keys() - first.keys() == {"claude-code/project/skill/a"}
+    assert pending(home, project).keys() - first.keys() == {"claude-code/local/skill/a"}
 
 
 # --- signing dead ends ------------------------------------------------------------
@@ -808,3 +808,13 @@ def test_no_key_and_only_outdated_notes_says_who_can_write_them(env, tmp_path, k
         r = cli(home, project, "approve", "-y", "--no-sign")
         assert "someone who signs" in " ".join(r.output.split())
         assert not denied(home, project) and pending(home, project) == {DB: "outdated"}
+
+
+def test_a_merge_conflict_in_the_signature_says_what_to_do(env, key):
+    home, project = env
+    cli(home, project, "approve", "-y", "--key", str(key))
+    sig = project / "rigseal.lock.sig"
+    text = sig.read_text()
+    sig.write_text(f"<<<<<<< HEAD\n{text}=======\n{text}>>>>>>> other\n")
+    out = " ".join(cli(home, project, "check").output.split())
+    assert "merge conflict" in out and "rigseal approve" in out

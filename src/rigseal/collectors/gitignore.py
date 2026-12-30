@@ -24,9 +24,14 @@ def ignored(path: Path) -> frozenset[str]:
 
 
 def is_ignored(path: Path, project: Path) -> bool:
-    """True if git ignores this file or a folder it lies in: in the project, or in a repo of its own inside it."""
-    at = Path(os.path.realpath(path.parent), path.name)
-    return any(not found.isdisjoint(map(str, (at, *at.parents))) for found in (ignored(project), ignored(path.parent)))
+    """True if git ignores this file or a folder it lies in: in the project, or in a repo of its own inside it. Of a
+    path that leaves the project through a link, only the link counts: what the other place ignores is not asked."""
+    top, at = Path(os.path.realpath(project)), Path(os.path.realpath(path.parent), path.name)
+    inside = at.is_relative_to(top)
+    if not inside and path.is_relative_to(project):
+        at = top / path.relative_to(project)
+    asked = (ignored(project), ignored(path.parent)) if inside else (ignored(project),)
+    return any(not found.isdisjoint(map(str, (at, *at.parents))) for found in asked)
 
 
 def tracked(project: Path, *patterns: str) -> set[str]:

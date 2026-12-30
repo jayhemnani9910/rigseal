@@ -117,7 +117,7 @@ Adding these by hand changes your settings, so approve once afterwards.
 | `setup` | `--key`, `--no-sign`, `-y`, `--yes`, `--remove` |
 | `watch` | `--interval` and `--rescan`, in seconds |
 
-In a sparse checkout, rigseal can't tell a deleted item from one that is only not on your disk. It says how many entries of `rigseal.lock` are missing, and keeps them. CI has the whole repo and sees the difference.
+In a sparse checkout, rigseal can't tell a deleted file from one that is only not on your disk. It says how many entries of `rigseal.lock` are missing, and keeps them. CI has the whole repo and sees the difference.
 
 ## Rules
 
@@ -160,7 +160,7 @@ Format details: [lockfile.md](lockfile.md).
 
 rigseal only reads files. It never runs MCP servers, and it never prints secret values: env vars, args and headers are hashed, and only their key names are shown. Of a command it keeps the program name (for npx/uvx the package and version too), and of a URL the host, without any `user:password@` part. Names that come from a config or a repo are printed with control and invisible characters escaped.
 
-`approve`, `init` and `setup` (also `--remove`) need a person at a terminal (set `RIGSEAL_NONINTERACTIVE=1` in CI). Without a key, `approve` leaves a signed `rigseal.lock` as it is: your approval is kept on your machine, and rigseal lists what someone who signs still has to approve and commit. A signed lock can't be replaced by an unsigned one without `--allow-unsigned`, and once an `allowed_signers` file exists, `check` requires a valid signature. Read [threat-model.md](threat-model.md) for what this does and does not stop: the short version is that approvals are only as safe as a signing key the agent can't use.
+`approve`, `init` and `setup` (also `--remove`) need a person at a terminal (set `RIGSEAL_NONINTERACTIVE=1` in CI). Without a key, `approve` leaves a signed `rigseal.lock` as it is: your approval is kept on your machine, and rigseal lists what someone who signs still has to approve and commit. Until then `check` still shows those items, and calls to a new or changed server stay denied. A signed lock can't be replaced by an unsigned one without `--allow-unsigned`, and once an `allowed_signers` file exists, `check` requires a valid signature. Read [threat-model.md](threat-model.md) for what this does and does not stop: the short version is that approvals are only as safe as a signing key the agent can't use.
 
 In a project, symlinks that leave the repo are recorded but not followed (R12). A `.git` folder inside a skill or plugin is noted, not hashed. Folders stop hashing at 20,000 files or 500 MB, and configs over 10 MB or that aren't regular files are refused.
 
@@ -176,7 +176,9 @@ In a project, symlinks that leave the repo are recorded but not followed (R12). 
 | Copilot CLI, VS Code | VS Code user `mcp.json` (every profile) + `prompts/` (Linux, macOS and Windows paths), `.vscode/mcp.json`; `.github/`: `mcp.json`, `hooks/*.json`, `copilot/settings{,.local}.json`, `copilot-instructions.md`, `instructions/`, `prompts/`, `skills/`, `agents/`; `~/.copilot/` (or `$COPILOT_HOME`): `mcp-config.json`, `settings.json`, `hooks/*.json`, `skills/`, `agents/`, `instructions/`, `copilot-instructions.md`, `installed-plugins/` and their servers; `.copilot/mcp-config.json`, `.copilot/skills/` |
 | Shared | `~/.agents/skills/*/`, `.agents/skills/*/` |
 
-Scripts that a command names are tracked too: in MCP servers (`command`, `args`), hooks, `statusLine`, `apiKeyHelper` and Codex `notify`. A folder the command names (`cd x && ./y.sh`, `uv --directory x run y.py`) is looked in too. In your own config, a command with a project variable such as `$CLAUDE_PROJECT_DIR` is left out: it names another file in every project. A script is a file with a script suffix (`.py`, `.js`, `.sh`, ...) or a `#!` line, inside the project for the project's config, or inside your home folder for your own. Files git ignores, such as build output, are left out. A changed script is reported by session start, `diff` and `check`; calls to its server are not denied.
+Scripts that a command names are tracked too: in MCP servers (`command`, `args`), hooks, `statusLine`, `apiKeyHelper` and Codex `notify`. A folder the command names (`cd x && ./y.sh`, `uv --directory x run y.py`) is looked in too. In your own config, a command with a project variable such as `$CLAUDE_PROJECT_DIR` is left out: it names another file in every project. A script is a file with a script suffix (`.py`, `.js`, `.sh`, ...) or a `#!` line, inside the project for the project's config, or inside your home folder for your own. Files git ignores, such as build output, are left out.
+
+**What git ignores is yours, not the team's:** a skill, command, rule, settings or instruction file in the project that git ignores goes in your machine lock, not in `rigseal.lock`, since a clone and CI don't have it. MCP servers are the exception: they are locked with the repo wherever their config is, so don't ignore a `.mcp.json` whose lock you share. A changed script is reported by session start, `diff` and `check`; calls to its server are not denied.
 
 Skill folders are hashed file by file, dotfiles included. Symlinked skills are listed under each agent that loads them, with the link target shown. A link inside a skill counts with what it points at, one level deep; in a project only if it stays inside. JSON files with comments (VS Code, Copilot) are read too.
 

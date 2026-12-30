@@ -94,7 +94,7 @@ def intact(path: Path) -> None:
     with path.open("rb") as data:
         out = _ssh_keygen(["-Y", "check-novalidate", "-n", NAMESPACE, "-s", str(path.with_name(path.name + ".sig"))], stdin=data)
     if out.returncode != 0:
-        raise SignError(f"bad signature on {path}: {' '.join((out.stderr.strip() or out.stdout).split())}")
+        raise SignError(f"bad signature on {path}: {' '.join((out.stderr.strip() or out.stdout).split())}. After a merge, run `rigseal approve` to sign it again")
 
 
 def allowed_signers_for(default: Path, cwd: Path | None = None) -> Path:

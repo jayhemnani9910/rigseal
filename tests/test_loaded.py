@@ -482,3 +482,113 @@ def test_the_gate_asks_git_nothing_about_entries_it_never_reads(env, monkeypatch
     cli(env, "init", "--no-sign")
     monkeypatch.setattr(gitignore, "_git", lambda *a, **k: pytest.fail("the gate must stay fast"))
     load_ctx(*env, files=False)
+
+
+@pytest.mark.parametrize(
+    "path, kind",
+    [
+        (".claude/skills/mine/SKILL.md", "skill/mine"),
+        (".claude/commands/my.md", "command/my"),
+        (".claude/settings.json", "settings/settings.json"),
+        (".codex/skills/mine/SKILL.md", "skill/mine"),
+        ("CLAUDE.md", "instructions/CLAUDE.md"),
+    ],
+)
+def test_what_git_ignores_is_yours_not_the_teams(env, path, kind):
+    """It goes in your machine lock: a clone and CI don't have it."""
+    _, repo = env
+    (repo / ".git/info/exclude").write_text(path + "\n")
+    write(repo / ".claude/rules/team.md", "x")
+    write(repo / path, {"env": {"A": "b"}} if path.endswith("json") else "x")
+    out = seen(env, lambda: write(repo / path, {"env": {"A": "c"}} if path.endswith("json") else "y"))
+    assert f"local/{kind}" in out
+    lock = (repo / "rigseal.lock").read_text()
+    assert "rule/team" in lock and kind not in lock
+
+
+def test_a_submodule_skill_is_the_same_in_a_worktree(env):
+    """Its .git file names another folder in every worktree."""
+    skill = env[1] / ".claude/skills/ext"
+    write(skill / "SKILL.md", "x")
+    write(skill / ".git", "gitdir: ../../../.git/modules/ext\n")
+    cli(env, "init", "--no-sign")
+    write(skill / ".git", "gitdir: ../../../../repo/.git/worktrees/wt/modules/ext\n")
+    assert cli(env, "check").exit_code == 0
+    write(skill / "SKILL.md", "y")
+    assert cli(env, "check").exit_code == 1
+
+
+def test_a_linked_gemini_extension_somebody_works_on(env):
+    home, repo = env
+    write(home / ".gemini/extensions/e/.gemini-extension-install.json", {"source": str(repo), "type": "link"})
+    write(repo / "gemini-extension.json", {"name": "e", "version": "1"})
+    write(repo / ".gitignore", "node_modules/\n")
+    write(repo / "GEMINI.md", "x")
+    cli(env, "init", "--no-sign")
+    write(repo / "node_modules/x/i.js", "x")
+    r = cli(env, "check")
+    assert r.exit_code == 0, r.output
+    write(repo / "commands/a.toml", "x")
+    assert "plugin/e" in cli(env, "check").output
+
+
+def test_a_server_removed_in_a_sparse_checkout_is_reported(env):
+    """Its config is on this disk, so it is really gone."""
+    _, repo = env
+    write(repo / ".mcp.json", {"mcpServers": {"db": {"command": "node"}, "web": {"command": "node"}}})
+    write(repo / "packages/api/.claude/skills/s/SKILL.md", "x")
+    cli(env, "init", "--no-sign")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "x")
+    git(repo, "sparse-checkout", "set", "--cone", "packages/web")
+    assert cli(env, "check").exit_code == 0
+    write(repo / ".mcp.json", {"mcpServers": {"web": {"command": "node"}}})
+    r = cli(env, "check")
+    assert r.exit_code == 1 and "mcp/db" in r.output and "packages/api" not in r.output
+
+
+def test_nothing_is_approved_while_the_signer_list_is_not_on_disk(sparse, monkeypatch):
+    monkeypatch.setattr(shutil, "which", lambda name: f"/bin/{name}")
+    _, repo = sparse
+    git(repo, "sparse-checkout", "disable")
+    write(repo / ".rigseal/allowed_signers", "me@example.com ssh-ed25519 AAAA\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "x")
+    git(repo, "sparse-checkout", "set", "--cone", "packages/web")
+    lock = (repo / "rigseal.lock").read_text()
+    write(repo / ".claude/skills/new/SKILL.md", "x")
+    for command in (["approve", "-y"], ["setup", "-y"], ["init", "--force"]):
+        r = cli(sparse, *command, "--no-sign")
+        assert r.exit_code == 2 and "sparse-checkout add .rigseal" in " ".join(r.output.split()), command
+        assert (repo / "rigseal.lock").read_text() == lock
+    assert "sparse-checkout add .rigseal" in " ".join(cli(sparse, "diff").output.split())
+
+
+def test_an_ignored_skill_that_was_deleted_is_gone(env):
+    _, repo = env
+    write(repo / ".gitignore", ".claude/\n")
+    write(repo / ".claude/skills/mine/SKILL.md", "x")
+    write(repo / ".claude/skills/mine/run.log", "x")
+    (repo / ".claude/skills/mine/SKILL.md").unlink()
+    assert names(claude_code.collect(*env), "skill") == set()
+
+
+def test_a_skill_linked_to_an_empty_folder_keeps_its_link(env):
+    (env[1] / "tools/a").mkdir(parents=True)
+    (env[1] / ".claude/skills").mkdir(parents=True)
+    (env[1] / ".claude/skills/s").symlink_to("../../tools/a")
+    [item] = [i for i in claude_code.collect(*env) if i.kind == "skill"]
+    assert item.details["link"] == "../../tools/a"
+
+
+def test_the_ignore_list_is_not_copied_for_every_skill(env, monkeypatch):
+    from rigseal import core, model
+
+    write(env[1] / ".gitignore", "*.log\n")
+    write(env[1] / "x.log", "x")
+    for n in range(3):
+        write(env[1] / f".claude/skills/s{n}/SKILL.md", "x")
+    given, real = set(), model._hash_tree
+    monkeypatch.setattr(model, "_hash_tree", lambda root, ignore: given.add(id(ignore)) or real(root, ignore))
+    core.inventory(*env)
+    assert len(given) == 1
